@@ -14,13 +14,27 @@ pub const DEFAULT_INI: &str = concat!(
     "; Frame pacing target, 1-60 frames per second.\n",
     "FPSLimit=60\n",
     "\n",
+    "[Controls]\n",
+    "; auto: prefer native for flight devices; sdl3: gamepads; native: original DirectInput.\n",
+    "InputMode=auto\n",
+    "\n",
     "[Debug]\n",
     "; Additional game diagnostics (0=off, 1=on).\n",
     "Log=0\n",
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputMode { Auto, Sdl3, Native }
+impl InputMode {
+    fn parse(value:&str)->Option<Self>{
+        match value.trim().to_ascii_lowercase().as_str(){
+            "auto"=>Some(Self::Auto),"sdl3"=>Some(Self::Sdl3),"native"=>Some(Self::Native),_=>None,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
+    pub input_mode: InputMode,
     pub borderless: bool,
     pub desktop_resolution: bool,
     pub fps_limit: u32,
@@ -69,7 +83,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { borderless: true, desktop_resolution: true, fps_limit: 60, force_4_by_3: false, modern_fps_pacing: false, experimental_windowed_adapter: true, focus_repaint: true, window_erase_guard: true, legacy_offscreen_rgb565: true, native_3d_widescreen: true, gos_video_lock: crate::gos_video_lock::Mode::On, roffile_terminator_fix: true, log_enabled: false, defer_early_native_patch: false, early_native_physical_mode: false, native_dpi_aware: false, native_dd4_bootstrap: true, native_movie_rgb32: true, native_movie_message_pump: true, native_menu_mouse_remap:false, native_mouse_clip_repair: true, native_direct_input_mouse_trace:false, native_direct_input_mouse_coop_repair: true, native_gos_cursor_bridge: true, native_full_frame_compose: true, directdraw_passthrough: false, surface_usage_trace: false, crash_blt_trace: false, frame_time_trace: false, }
+        Self { input_mode: InputMode::Auto, borderless: true, desktop_resolution: true, fps_limit: 60, force_4_by_3: false, modern_fps_pacing: false, experimental_windowed_adapter: true, focus_repaint: true, window_erase_guard: true, legacy_offscreen_rgb565: true, native_3d_widescreen: true, gos_video_lock: crate::gos_video_lock::Mode::On, roffile_terminator_fix: true, log_enabled: false, defer_early_native_patch: false, early_native_physical_mode: false, native_dpi_aware: false, native_dd4_bootstrap: true, native_movie_rgb32: true, native_movie_message_pump: true, native_menu_mouse_remap:false, native_mouse_clip_repair: true, native_direct_input_mouse_trace:false, native_direct_input_mouse_coop_repair: true, native_gos_cursor_bridge: true, native_full_frame_compose: true, directdraw_passthrough: false, surface_usage_trace: false, crash_blt_trace: false, frame_time_trace: false, }
     }
 }
 
@@ -90,6 +104,8 @@ pub fn parse(content: &str) -> Config {
         if text.starts_with('[') && text.ends_with(']') {
             section = if text[1..text.len() - 1].eq_ignore_ascii_case("Graphics") {
                 "graphics"
+            } else if text[1..text.len() - 1].eq_ignore_ascii_case("Controls") {
+                "controls"
             } else if text[1..text.len() - 1].eq_ignore_ascii_case("Debug") {
                 "debug"
             } else if text[1..text.len() - 1].eq_ignore_ascii_case("Compatibility") {
@@ -99,6 +115,8 @@ pub fn parse(content: &str) -> Config {
         }
         let Some((name, value)) = text.split_once('=') else { continue };
         match (section, name.trim().to_ascii_lowercase().as_str()) {
+            ("controls", "inputmode") =>
+                if let Some(v)=InputMode::parse(value){settings.input_mode=v;},
             ("graphics", "borderless") =>
                 if let Some(v) = enabled(value) { settings.borderless = v; },
             ("graphics", "desktopresolution") =>
@@ -182,7 +200,7 @@ fn ini_line_keys(content:&str)->Vec<Option<String>>{
         if clean.starts_with('[') && clean.ends_with(']') && clean.len()>2{
             let candidate=clean[1..clean.len()-1].trim().to_ascii_lowercase();
             section=if matches!(candidate.as_str(),
-                "graphics"|"debug"|"compatibility"){candidate}else{String::new()};
+                "graphics"|"debug"|"compatibility"|"controls"){candidate}else{String::new()};
             return None;
         }
         if section.is_empty(){return None;}
@@ -201,6 +219,7 @@ fn known_ini_value_valid(key:&str,line:&str)->bool{
     let clean=line.split([';', '#']).next().unwrap_or("").trim();
     let Some((_,value))=clean.split_once('=') else{return false;};
     match key {
+        "controls/inputmode"=>InputMode::parse(value).is_some(),
         "graphics/fpslimit"=>value.trim().parse::<u32>().is_ok(),
         "graphics/aspectratio"=>matches!(
             value.trim().to_ascii_lowercase().as_str(),"auto"|"4:3"),
@@ -214,6 +233,7 @@ fn known_ini_value_valid(key:&str,line:&str)->bool{
 // Canonical supported parser keys, including advanced/legacy overrides
 // absent from the first-run INI. Keep this in sync with parse().
 const KNOWN_INI_KEYS:&[&str]=&[
+    "controls/inputmode",
     "graphics/borderless",
     "graphics/desktopresolution",
     "graphics/fpslimit",
@@ -307,6 +327,7 @@ mod tests {
         assert_eq!(generated,vec![
             "graphics/aspectratio".to_owned(),
             "graphics/fpslimit".to_owned(),
+            "controls/inputmode".to_owned(),
             "debug/log".to_owned(),
         ]);
         assert_eq!(parse(DEFAULT_INI),Config::default());
@@ -324,6 +345,17 @@ mod tests {
         // escaping the guarded deduplication routine on upgrade.
         assert!(KNOWN_INI_KEYS.contains(&"graphics/borderless"));
         assert!(KNOWN_INI_KEYS.contains(&"compatibility/roffileterminatorfix"));
+    }
+    #[test]
+    fn input_mode_is_scoped_and_backward_compatible(){
+        assert_eq!(parse("").input_mode,InputMode::Auto);
+        assert_eq!(parse("[Controls]\nInputMode=SDL3").input_mode,InputMode::Sdl3);
+        assert_eq!(parse("[CONTROLS]\ninputmode=native").input_mode,InputMode::Native);
+        assert_eq!(parse("[Debug]\nInputMode=native").input_mode,InputMode::Auto);
+        assert_eq!(parse("[Controls]\nInputMode=native\nInputMode=invalid").input_mode,InputMode::Native);
+        let ini="[Controls]\nInputMode=sdl3\n[Controls]\nInputMode=native\nInputMode=invalid\nCustom=1\n";
+        let (cleaned,n)=deduplicate_known_ini(ini).unwrap();
+        assert_eq!(n,2);assert_eq!(parse(ini),parse(&cleaned));assert!(cleaned.contains("Custom=1"));
     }
     #[test]
     fn four_by_three_is_opt_in_only_and_graphics_scoped(){
@@ -405,7 +437,7 @@ mod tests {
     #[test]
     fn scoped_keys() {
         assert_eq!(parse("[Other]\nFPSLimit=12\nLog=1\n[Graphics]\nFPSLimit=30\nBorderless=no\nDesktopResolution=off"),
-                   Config { borderless:false, desktop_resolution:false, fps_limit:30, force_4_by_3:false, modern_fps_pacing:false, experimental_windowed_adapter:true, focus_repaint:true, window_erase_guard:true, legacy_offscreen_rgb565:true, native_3d_widescreen:true, gos_video_lock: crate::gos_video_lock::Mode::On, roffile_terminator_fix:true, log_enabled:false, defer_early_native_patch:false, early_native_physical_mode:false, native_dpi_aware:false, native_dd4_bootstrap: true, native_movie_rgb32: true, native_movie_message_pump: true, native_menu_mouse_remap:false, native_mouse_clip_repair: true, native_direct_input_mouse_trace:false, native_direct_input_mouse_coop_repair: true, native_gos_cursor_bridge: true, native_full_frame_compose: true, directdraw_passthrough:false, surface_usage_trace:false, crash_blt_trace:false, frame_time_trace:false, });
+                   Config { input_mode:InputMode::Auto, borderless:false, desktop_resolution:false, fps_limit:30, force_4_by_3:false, modern_fps_pacing:false, experimental_windowed_adapter:true, focus_repaint:true, window_erase_guard:true, legacy_offscreen_rgb565:true, native_3d_widescreen:true, gos_video_lock: crate::gos_video_lock::Mode::On, roffile_terminator_fix:true, log_enabled:false, defer_early_native_patch:false, early_native_physical_mode:false, native_dpi_aware:false, native_dd4_bootstrap: true, native_movie_rgb32: true, native_movie_message_pump: true, native_menu_mouse_remap:false, native_mouse_clip_repair: true, native_direct_input_mouse_trace:false, native_direct_input_mouse_coop_repair: true, native_gos_cursor_bridge: true, native_full_frame_compose: true, directdraw_passthrough:false, surface_usage_trace:false, crash_blt_trace:false, frame_time_trace:false, });
     }
     #[test]
     fn obsolete_hud_probes_are_ignored_for_upgraded_user_inis(){

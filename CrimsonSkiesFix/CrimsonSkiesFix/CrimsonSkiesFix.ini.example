@@ -7,6 +7,10 @@ AspectRatio=auto
 ; Frame pacing target, 1-60 frames per second.
 FPSLimit=60
 
+[Controls]
+; auto: prefer native for flight devices; sdl3: gamepads; native: original DirectInput.
+InputMode=auto
+
 [Debug]
 ; Additional game diagnostics (0=off, 1=on).
 Log=0

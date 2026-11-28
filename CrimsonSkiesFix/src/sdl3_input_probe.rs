@@ -36,6 +36,8 @@ struct Api {
     free:unsafe extern "C" fn(Obj),
     pads:GetIds,
     sticks:GetIds,
+    joystick_kind:unsafe extern "C" fn(u32)->i32,
+    quit:unsafe extern "C" fn(u32),
     open:unsafe extern "C" fn(u32)->Obj,
     close:unsafe extern "C" fn(Obj),
     connected:unsafe extern "C" fn(Obj)->bool,
@@ -77,6 +79,8 @@ impl Api {
             free:sym!("SDL_free",unsafe extern "C" fn(Obj)),
             pads:sym!("SDL_GetGamepads",GetIds),
             sticks:sym!("SDL_GetJoysticks",GetIds),
+            joystick_kind:sym!("SDL_GetJoystickTypeForID",unsafe extern "C" fn(u32)->i32),
+            quit:sym!("SDL_QuitSubSystem",unsafe extern "C" fn(u32)),
             open:sym!("SDL_OpenGamepad",unsafe extern "C" fn(u32)->Obj),
             close:sym!("SDL_CloseGamepad",unsafe extern "C" fn(Obj)),
             connected:sym!("SDL_GamepadConnected",unsafe extern "C" fn(Obj)->bool),
@@ -98,15 +102,28 @@ impl Api {
         crate::log(&format!("SDL3-PROBE: initialized version={} sha256={expected}; SDL backend loaded",version()));
         Ok(api)
     }
-    unsafe fn ids(&self,get:GetIds)->Vec<u32>{
+    unsafe fn ids_checked(&self,get:GetIds)->Option<Vec<u32>>{
         let mut n=0;
         let p=get(&mut n);
-        if p.is_null(){return Vec::new();}
+        if p.is_null(){return None;}
         let out=if (0..=128).contains(&n){
-            std::slice::from_raw_parts(p,n as usize).to_vec()
-        }else{Vec::new()};
+            let ids=std::slice::from_raw_parts(p,n as usize);
+            if ids.contains(&0){None}else{Some(ids.to_vec())}
+        }else{None};
         (self.free)(p.cast());
         out
+    }
+    unsafe fn ids(&self,get:GetIds)->Vec<u32>{self.ids_checked(get).unwrap_or_default()}
+    // Called explicitly on the startup thread after the auto inventory.
+    // No joystick/gamepad handles have been opened by the inventory.
+    unsafe fn end_inventory(&self){(self.quit)(GAMEPAD);}
+    unsafe fn inventory(&self)->Option<Vec<(u32,i32,bool)>>{
+        let mut sticks=self.ids_checked(self.sticks)?;
+        let mut pads=self.ids_checked(self.pads)?;
+        sticks.sort_unstable();sticks.dedup();pads.sort_unstable();pads.dedup();
+        // Unstable or inconsistent inventory is not safe to take over.
+        if pads.iter().any(|id|sticks.binary_search(id).is_err()){return None;}
+        Some(sticks.into_iter().map(|id|(id,(self.joystick_kind)(id),pads.binary_search(&id).is_ok())).collect())
     }
 }
 fn signed_axis(raw:i16)->i32{
@@ -224,7 +241,7 @@ impl Probe {
 enum Slot{Waiting,Failed,Active(Probe)}
 thread_local!{static PROBE:RefCell<Slot>=const{RefCell::new(Slot::Waiting)};}
 pub fn on_game_flip(){
-    if flight::owns_or_waits() || !crate::cfg().log_enabled || !crate::exe_gate::verify_once(){return;}
+    if crate::cfg().input_mode==crate::config::InputMode::Native || flight::owns_or_waits() || !crate::cfg().log_enabled || !crate::exe_gate::verify_once(){return;}
     unsafe{
         let mut process=0;
         let hwnd=GetForegroundWindow();

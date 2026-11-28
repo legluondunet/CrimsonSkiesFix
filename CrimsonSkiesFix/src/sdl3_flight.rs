@@ -2,6 +2,7 @@
 //! All hooks are installed after the on-disk executable hash gate.
 use super::{Api,Obj,BASE,READY,STATE,GetModuleHandleW,GetCurrentThreadId,
     GetCurrentProcessId,GetForegroundWindow,GetWindowThreadProcessId,signed_axis};
+use crate::config::InputMode;
 use std::{cell::RefCell,ffi::{c_void,CStr},ptr,sync::atomic::{AtomicU8,AtomicU32,Ordering},
     time::{Duration,Instant}};
 const PREVIOUS:usize=STATE+0x110;
@@ -70,7 +71,7 @@ extern "system"{
     fn GetCurrentProcess()->Obj;
 }
 pub(super) fn owns_or_waits()->bool{
-    matches!(MODE.load(Ordering::Acquire),WAIT|ACTIVE|CLOSED)
+    matches!(MODE.load(Ordering::Acquire),WAIT|ACTIVE|FALLBACK|CLOSED)
 }
 fn call_bytes(site:usize,target:usize)->[u8;5]{
     let b=(target as u32).wrapping_sub((site as u32).wrapping_add(5)).to_le_bytes();
@@ -603,11 +604,48 @@ unsafe extern "C" fn scene_skip_hook(wait:u32)->u32{
     // keyboard event or direct animation-state mutation is required.
     if skip{1}else{native}
 }
+// SDL 3.4.18 JoystickType: UNKNOWN=0, GAMEPAD=1, WHEEL=2,
+// ARCADE_STICK=3, FLIGHT_STICK=4, ... THROTTLE=9.
+// Only mapped gamepads with type GAMEPAD or UNKNOWN are safe to take
+// over. Unknown *unmapped* devices may be standalone rudder pedals.
+fn auto_uses_sdl3(devices:Option<&[(u32,i32,bool)]>)->bool{
+    devices.is_some_and(|d|!d.is_empty()&&d.iter().all(|&(id,kind,mapped)|id!=0&&mapped&&matches!(kind,0|1)))
+}
+unsafe fn startup_prefers_sdl3(mode:InputMode)->bool{
+    match mode{
+        InputMode::Native=>{
+            crate::log("INPUT-MODE: requested=native selected=native; no SDL joystick hooks or initialization");
+            false
+        },
+        InputMode::Sdl3=>{
+            crate::log("INPUT-MODE: requested=sdl3 selected=sdl3; forced gamepad backend");
+            true
+        },
+        InputMode::Auto=>{
+            let api=match Api::load(){Ok(a)=>a,Err(e)=>{
+                crate::log(&format!("INPUT-MODE: requested=auto selected=native; SDL inventory unavailable: {e}"));
+                return false;
+            }};
+            let devices=api.inventory();
+            let use_sdl=auto_uses_sdl3(devices.as_deref());
+            // Release SDL's subsystem before the original game may open
+            // DirectInput, or the real SDL flight initialization runs.
+            api.end_inventory();
+            crate::log(&format!("INPUT-MODE: requested=auto selected={}; inventory(id,type,mapped)={devices:?}; fixed for this process",
+                if use_sdl{"sdl3"}else{"native"}));
+            use_sdl
+        }
+    }
+}
 pub fn install(){
     // Caller has already verified the disk hash. Reject all modified
     // preimages before changing a single byte. No on-disk changes.
+    // Default to the original path on any failed preflight. This also
+    // suppresses the old passive SDL telemetry in native mode.
+    MODE.store(FALLBACK,Ordering::Release);
     unsafe{
         if GetModuleHandleW(ptr::null()) as usize!=BASE{return;}
+        if !startup_prefers_sdl3(crate::cfg().input_mode){return;}
         let patches=[
             (SITE_INIT,call_bytes(SITE_INIT,INIT).to_vec(),call_bytes(SITE_INIT,init_hook as usize).to_vec()),
             (SITE_RELEASE,call_bytes(SITE_RELEASE,RELEASE).to_vec(),call_bytes(SITE_RELEASE,release_hook as usize).to_vec()),
@@ -653,6 +691,18 @@ pub fn install(){
 mod tests{
     use super::*;
     fn axis(b:&[u8;STATE_LEN],i:usize)->i32{i32::from_le_bytes(b[i*4..i*4+4].try_into().unwrap())}
+    #[test]fn auto_only_takes_over_mapped_gamepads(){
+        assert!(auto_uses_sdl3(Some(&[(1,1,true),(2,0,true)])));
+        assert!(!auto_uses_sdl3(None));
+        assert!(!auto_uses_sdl3(Some(&[])));
+        for kind in [2,3,4,5,6,7,8,9,10,-1]{
+            assert!(!auto_uses_sdl3(Some(&[(1,1,true),(2,kind,true)])));
+        }
+        assert!(!auto_uses_sdl3(Some(&[(1,1,true),(2,0,false)])));
+        assert!(!auto_uses_sdl3(Some(&[(1,4,false)])));
+        assert!(!auto_uses_sdl3(Some(&[(1,4,false),(2,9,false),(3,0,false)])));
+        assert!(!auto_uses_sdl3(Some(&[(0,1,true)])));
+    }
     #[test]fn state_has_exact_native_layout_and_neutral_pov(){
         let n=neutral(500);assert_eq!(n.len(),272);
         assert!(n[..32].iter().all(|&v|v==0));assert_eq!(&n[32..48],&[255;16]);
