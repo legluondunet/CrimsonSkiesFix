@@ -8,7 +8,7 @@ AspectRatio=auto
 FPSLimit=60
 
 [Controls]
-; auto: prefer native for flight devices; sdl3: gamepads; native: original DirectInput.
+; auto: SDL3 for gamepads or no devices; native for flight/unknown devices.
 InputMode=auto
 
 [Debug]

@@ -15,7 +15,7 @@ pub const DEFAULT_INI: &str = concat!(
     "FPSLimit=60\n",
     "\n",
     "[Controls]\n",
-    "; auto: prefer native for flight devices; sdl3: gamepads; native: original DirectInput.\n",
+    "; auto: SDL3 for gamepads or no devices; native for flight/unknown devices.\n",
     "InputMode=auto\n",
     "\n",
     "[Debug]\n",

@@ -609,7 +609,9 @@ unsafe extern "C" fn scene_skip_hook(wait:u32)->u32{
 // Only mapped gamepads with type GAMEPAD or UNKNOWN are safe to take
 // over. Unknown *unmapped* devices may be standalone rudder pedals.
 fn auto_uses_sdl3(devices:Option<&[(u32,i32,bool)]>)->bool{
-    devices.is_some_and(|d|!d.is_empty()&&d.iter().all(|&(id,kind,mapped)|id!=0&&mapped&&matches!(kind,0|1)))
+    // A successful empty inventory permits SDL3 hot-plug. An unavailable
+    // or inconsistent inventory (None) must still preserve DirectInput.
+    devices.is_some_and(|d|d.iter().all(|&(id,kind,mapped)|id!=0&&mapped&&matches!(kind,0|1)))
 }
 unsafe fn startup_prefers_sdl3(mode:InputMode)->bool{
     match mode{
@@ -633,6 +635,9 @@ unsafe fn startup_prefers_sdl3(mode:InputMode)->bool{
             api.end_inventory();
             crate::log(&format!("INPUT-MODE: requested=auto selected={}; inventory(id,type,mapped)={devices:?}; fixed for this process",
                 if use_sdl{"sdl3"}else{"native"}));
+            if use_sdl&&devices.as_ref().is_some_and(|d|d.is_empty()){
+                crate::log("INPUT-MODE: SDL3 waiting for a mapped gamepad; keyboard/mouse remain native");
+            }
             use_sdl
         }
     }
@@ -694,7 +699,7 @@ mod tests{
     #[test]fn auto_only_takes_over_mapped_gamepads(){
         assert!(auto_uses_sdl3(Some(&[(1,1,true),(2,0,true)])));
         assert!(!auto_uses_sdl3(None));
-        assert!(!auto_uses_sdl3(Some(&[])));
+        assert!(auto_uses_sdl3(Some(&[])));
         for kind in [2,3,4,5,6,7,8,9,10,-1]{
             assert!(!auto_uses_sdl3(Some(&[(1,1,true),(2,kind,true)])));
         }
@@ -702,6 +707,12 @@ mod tests{
         assert!(!auto_uses_sdl3(Some(&[(1,4,false)])));
         assert!(!auto_uses_sdl3(Some(&[(1,4,false),(2,9,false),(3,0,false)])));
         assert!(!auto_uses_sdl3(Some(&[(0,1,true)])));
+    }
+    #[test]fn auto_empty_inventory_allows_hotplug_but_failed_inventory_does_not(){
+        assert!(auto_uses_sdl3(Some(&[])));
+        assert!(auto_uses_sdl3(Some(&[(1,1,true)])));
+        assert!(!auto_uses_sdl3(None));
+        assert!(!auto_uses_sdl3(Some(&[(1,4,false)])));
     }
     #[test]fn state_has_exact_native_layout_and_neutral_pov(){
         let n=neutral(500);assert_eq!(n.len(),272);
