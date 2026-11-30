@@ -304,6 +304,10 @@ extern "system"{
     fn StretchDIBits(dc:H,x:i32,y:i32,w:i32,h:i32,sx:i32,sy:i32,sw:i32,sh:i32,bits:*const c_void,info:*const BitmapInfo,usage:u32,rop:u32)->i32;
     fn LineTo(dc:H,x:i32,y:i32)->i32;
 }
+#[link(name="msimg32")]
+extern "system"{
+    fn AlphaBlend(dst:H,x:i32,y:i32,w:i32,h:i32,src:H,sx:i32,sy:i32,sw:i32,sh:i32,blend:u32)->i32;
+}
 #[repr(C)]#[derive(Clone,Copy)]struct Point{x:i32,y:i32}
 #[repr(C)]struct BitmapInfo{size:u32,width:i32,height:i32,planes:u16,bits:u16,compression:u32,image_size:u32,xppm:i32,yppm:i32,used:u32,important:u32}
 fn bitmap_info()->BitmapInfo{BitmapInfo{size:40,width:800,height:-360,planes:1,bits:32,compression:0,image_size:800*360*4,xppm:0,yppm:0,used:0,important:0}}
@@ -327,7 +331,7 @@ const BRASS_DARK:u32=rgb(91,58,27);
 // the owner's normal Apply and hovered Reset screenshots.
 fn invite_lettering(hovered:bool)->[u32;3]{
     // Bottom-right shadow, upper-left highlight, front face.
-    if hovered{[rgb(43,15,4),rgb(255,174,56),rgb(255,128,12)]}
+    if hovered{[rgb(36,12,4),rgb(255,222,141),rgb(255,128,12)]}
     else{[rgb(65,42,14),rgb(255,244,190),rgb(249,221,141)]}
 }
 const INVITE_TEXT:Rect=Rect{left:132,top:262,right:312,bottom:287};
@@ -338,6 +342,71 @@ fn offset_rect(r:Rect,dx:i32,dy:i32)->Rect{rect(r.left+dx,r.top+dy,r.right+dx,r.
 fn mix(a:u32,b:u32,t:u32,n:u32)->u32{
     let c=|shift:u32|(((a>>shift)&255)*(n-t)+((b>>shift)&255)*t)/n;
     rgb(c(0),c(8),c(16))
+}
+// Color varies across the actual visible glyph height, not the font's
+// line box. Keep the lower third distinctly red-orange like native Reset.
+fn hover_face(row:u32,last:u32)->u32{
+    let t=row.min(last)*100/last.max(1);
+    let stops=[(0,rgb(255,238,167)),(25,rgb(255,192,83)),
+        (50,rgb(255,145,32)),(76,rgb(248,89,13)),(100,rgb(210,44,5))];
+    for pair in stops.windows(2){
+        let (lo,a)=pair[0];let (hi,b)=pair[1];
+        if t<=hi{return mix(a,b,t-lo,hi-lo);}
+    }
+    stops[4].1
+}
+// GDI renders white antialiased glyphs on black. Convert that mask to
+// premultiplied BGRA, preserving fractional coverage at every glyph edge.
+fn shade_hover_mask(pixels:&mut [u8],w:usize,h:usize)->bool{
+    if w==0||h==0||w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(pixels.len()){return false;}
+    let coverage=|p:&[u8]|->u8{((u16::from(p[0])+u16::from(p[1])+u16::from(p[2])+1)/3) as u8};
+    let mut first=h;let mut last=0;
+    for (y,row) in pixels.chunks_exact(w*4).enumerate(){
+        if row.chunks_exact(4).any(|p|coverage(p)>=96){first=first.min(y);last=y;}
+    }
+    if first==h{return false;}
+    for (y,row) in pixels.chunks_exact_mut(w*4).enumerate(){
+        let c=hover_face(y.saturating_sub(first) as u32,(last-first) as u32);
+        for p in row.chunks_exact_mut(4){
+            let a=coverage(p);
+            for (i,shift) in [16,8,0].into_iter().enumerate(){
+                p[i]=((((c>>shift)&255)*u32::from(a)+127)/255) as u8;
+            }
+            p[3]=a;
+        }
+    }
+    true
+}
+unsafe fn draw_hover_face(dc:H,font:H,text:&[u16])->bool{
+    let w=INVITE_TEXT.right-INVITE_TEXT.left;
+    let h=INVITE_TEXT.bottom-INVITE_TEXT.top;
+    let info=BitmapInfo{size:40,width:w,height:-h,planes:1,bits:32,compression:0,
+        image_size:(w*h*4) as u32,xppm:0,yppm:0,used:0,important:0};
+    let mem=CreateCompatibleDC(dc);if mem.is_null(){return false;}
+    let mut bits:H=ptr::null_mut();
+    let dib=CreateDIBSection(mem,&info,0,&mut bits,ptr::null_mut(),0);
+    if dib.is_null()||bits.is_null(){if !dib.is_null(){DeleteObject(dib);}DeleteDC(mem);return false;}
+    let old=SelectObject(mem,dib);
+    if old.is_null()||old as isize == -1{DeleteObject(dib);DeleteDC(mem);return false;}
+    let old_font=SelectObject(mem,font);
+    let mut ok=false;
+    if !old_font.is_null()&&old_font as isize != -1{
+        ptr::write_bytes(bits.cast::<u8>(),0,(w*h*4) as usize);
+        SetBkMode(mem,1);SetTextColor(mem,rgb(255,255,255));
+        let mut r=rect(0,0,w,h);
+        let drawn=DrawTextW(mem,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
+        let flushed=GdiFlush()!=0;
+        if drawn&&flushed{
+            let pixels=std::slice::from_raw_parts_mut(bits.cast::<u8>(),(w*h*4) as usize);
+            if shade_hover_mask(pixels,w as usize,h as usize){
+                ok=AlphaBlend(dc,INVITE_TEXT.left,INVITE_TEXT.top,w,h,mem,0,0,w,h,0x01ff0000)!=0;
+                GdiFlush();
+            }
+        }
+        SelectObject(mem,old_font);
+    }
+    SelectObject(mem,old);DeleteObject(dib);DeleteDC(mem);
+    ok
 }
 pub fn eligible(view:Rect)->bool{
     context()&&INVENTORY_READY.load(Ordering::Acquire)&&view==rect(0,0,800,600)
@@ -413,7 +482,8 @@ impl Painter{
         if old.is_null()||old as isize == -1{self.ok=false;}else{
             SetBkMode(self.dc,1);
             let text:Vec<u16>=s.encode_utf16().collect();
-            for ((dx,dy),color) in INVITE_RELIEF.into_iter().zip(invite_lettering(hovered)){
+            for (i,((dx,dy),color)) in INVITE_RELIEF.into_iter().zip(invite_lettering(hovered)).enumerate(){
+                if hovered&&i==2&&draw_hover_face(self.dc,font,&text){continue;}
                 let mut r=offset_rect(INVITE_TEXT,dx,dy);
                 SetTextColor(self.dc,color);
                 self.ok&=DrawTextW(self.dc,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
@@ -795,6 +865,29 @@ mod tests{
             // rasterization are verified visually on Windows and Wine.
             assert!((invite_label(lang,detected).chars().count() as i32)*INVITE_TEXT_WIDTH<INVITE_TEXT.right-INVITE_TEXT.left);
         }}
+    }
+    #[test]fn hover_gradient_follows_visible_ink_and_preserves_alpha(){
+        assert_eq!(hover_face(0,20),rgb(255,238,167));
+        assert_eq!(hover_face(10,20),rgb(255,145,32));
+        assert_eq!(hover_face(20,20),rgb(210,44,5));
+        assert_eq!(hover_face(25,20),hover_face(20,20));
+        for y in 1..=20{
+            assert!((hover_face(y,20)>>8&255)<=(hover_face(y-1,20)>>8&255));
+        }
+        let mut pixels=vec![0u8;2*7*4];
+        for y in 2..=4{
+            pixels[y*8..y*8+4].copy_from_slice(&[255,255,255,0]);
+            pixels[y*8+4..y*8+8].copy_from_slice(&[128,128,128,0]);
+        }
+        assert!(shade_hover_mask(&mut pixels,2,7));
+        assert_eq!(&pixels[16..20],&[167,238,255,255]);
+        assert_eq!(&pixels[24..28],&[32,145,255,255]);
+        assert_eq!(&pixels[32..36],&[5,44,210,255]);
+        assert_eq!(&pixels[36..40],&[3,22,105,128]);
+        assert_eq!(&pixels[..16],&[0;16]);
+        assert_eq!(&pixels[40..],&[0;16]);
+        assert!(!shade_hover_mask(&mut [0;4],1,1));
+        assert!(!shade_hover_mask(&mut [0;4],2,1));
     }
     #[test]fn invite_hit_matches_visible_bounds(){
         assert!(invite_hit(222,275));assert!(invite_hit(124,260));
