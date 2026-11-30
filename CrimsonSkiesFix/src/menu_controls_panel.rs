@@ -52,11 +52,11 @@ const GENERIC:u8=1;
 const XBOX:u8=2;
 const PS:u8=3;
 struct Input{
-    open:bool,buttons:u32,axis:bool,pad_block:bool,mouse_block:bool,
+    open:bool,invite_armed:bool,buttons:u32,axis:bool,pad_block:bool,mouse_block:bool,
     keys:[bool;256],present:Option<Instant>,
 }
 impl Default for Input{
-    fn default()->Self{Self{open:false,buttons:0,axis:false,pad_block:false,mouse_block:false,keys:[false;256],present:None}}
+    fn default()->Self{Self{open:false,invite_armed:false,buttons:0,axis:false,pad_block:false,mouse_block:false,keys:[false;256],present:None}}
 }
 static INPUT:OnceLock<Mutex<Input>>=OnceLock::new();
 fn input()->&'static Mutex<Input>{INPUT.get_or_init(||Mutex::new(Input::default()))}
@@ -88,6 +88,7 @@ fn takeover(s:&mut Input){
     // Selection happens before the new controller's first sample. Carry
     // the modal dismissal block across the change, until neutral.
     let block=s.open||s.pad_block;
+    s.invite_armed=false;
     close(s,"controller-change");
     s.buttons=0;s.axis=false;s.pad_block=block;
 }
@@ -114,6 +115,7 @@ fn expire_preview(s:&mut Input,now:Instant){
 fn leave_controls(s:&mut Input){
     NATIVE_CURSOR.store(0,Ordering::Release);
     INVITE_HOVER.store(false,Ordering::Release);
+    s.invite_armed=false;
     close(s,"page-exit");
     s.mouse_block=false;
     s.keys.fill(false);
@@ -178,13 +180,37 @@ fn mouse_step(s:&mut Input,buttons:u32,moved:bool,open_click:bool)->bool{
     }
     false
 }
+// Match a native push button: arm on down, show red while held, and
+// activate on release within the button. Never forward a captured click
+// or its release to underlying native widgets.
+fn invite_mouse_step(s:&mut Input,buttons:u32,moved:bool,left_edge:bool,hit:bool,presented:bool)->bool{
+    if s.invite_armed{
+        if buttons==0{
+            s.invite_armed=false;
+            if hit&&presented{open_panel(s,"native cursor click");}
+        }else if buttons!=0x80{
+            s.invite_armed=false;s.mouse_block=true;
+        }
+        return true;
+    }
+    if !s.open&&!s.mouse_block&&presented&&hit&&left_edge&&buttons==0x80{
+        s.invite_armed=true;
+        return true;
+    }
+    mouse_step(s,buttons,moved,false)
+}
+pub fn invite_press_active()->bool{
+    input().lock().is_ok_and(|s|s.invite_armed)
+}
 pub fn mouse_event(buttons:u32,moved:bool,x:i32,y:i32,left_edge:bool)->bool{
-    if !context()||!INVENTORY_READY.load(Ordering::Acquire){INVITE_HOVER.store(false,Ordering::Release);return false;}
+    if !context()||!INVENTORY_READY.load(Ordering::Acquire){
+        INVITE_HOVER.store(false,Ordering::Release);
+        if let Ok(mut s)=input().lock(){s.invite_armed=false;}
+        return false;
+    }
     let Ok(mut s)=input().lock()else{return false;};
     expire_preview(&mut s,Instant::now());
-    let hover=!s.open&&invite_hit(x,y);
-    let open_click=LAST_PRESENT.load(Ordering::Acquire)==1&&left_edge&&hover;
-    mouse_step(&mut s,buttons,moved,open_click)
+    invite_mouse_step(&mut s,buttons,moved,left_edge,invite_hit(x,y),LAST_PRESENT.load(Ordering::Acquire)==1)
 }
 pub fn keyboard_capture()->bool{
     context()&&input().lock().is_ok_and(|mut s|{expire_preview(&mut s,Instant::now());s.open||s.keys.iter().any(|&v|v)})
@@ -197,7 +223,7 @@ pub fn keyboard_event(scan:usize,pressed:bool){
     }
 }
 pub fn is_open()->bool{context()&&input().lock().is_ok_and(|mut s|{expire_preview(&mut s,Instant::now());s.open})}
-pub fn fail_preview(){if let Ok(mut s)=input().lock(){close(&mut s,"page-or-render-reset");}}
+pub fn fail_preview(){if let Ok(mut s)=input().lock(){s.invite_armed=false;close(&mut s,"page-or-render-reset");}}
 fn edition_language(s:&str)->u8{
     let mut ids=s.lines().filter_map(|l|l.strip_prefix("Edition="));
     let code=match ids.next(){Some("C_SKIES_FR_001"|"C_SKIES_FR_002")=>2,Some("C_SKIES_DE_001")=>3,_=>1};
@@ -343,41 +369,71 @@ fn mix(a:u32,b:u32,t:u32,n:u32)->u32{
     let c=|shift:u32|(((a>>shift)&255)*(n-t)+((b>>shift)&255)*t)/n;
     rgb(c(0),c(8),c(16))
 }
-// Color varies across the actual visible glyph height, not the font's
-// line box. Keep the lower third distinctly red-orange like native Reset.
-fn hover_face(row:u32,last:u32)->u32{
+// Three independent native-style text states. The bevel and grime
+// follow the actual localized glyph mask, not a rectangular dark panel.
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum InviteState{Normal,Hover,Pressed}
+fn invite_face(state:InviteState,row:u32,last:u32)->u32{
     let t=row.min(last)*100/last.max(1);
-    let stops=[(0,rgb(255,238,167)),(25,rgb(255,192,83)),
-        (50,rgb(255,145,32)),(76,rgb(248,89,13)),(100,rgb(210,44,5))];
-    for pair in stops.windows(2){
-        let (lo,a)=pair[0];let (hi,b)=pair[1];
-        if t<=hi{return mix(a,b,t-lo,hi-lo);}
+    let stops=match state{
+        InviteState::Normal=>[rgb(255,244,181),rgb(255,225,129),rgb(242,203,100),rgb(202,145,54),rgb(158,99,27)],
+        InviteState::Hover=>[rgb(255,213,122),rgb(255,170,54),rgb(255,123,12),rgb(231,60,5),rgb(172,18,2)],
+        InviteState::Pressed=>[rgb(255,126,69),rgb(252,71,26),rgb(232,35,12),rgb(193,16,5),rgb(141,6,2)],
+    };
+    let positions=[0,25,50,75,100];
+    for i in 0..4{
+        if t<=positions[i+1]{return mix(stops[i],stops[i+1],t-positions[i],positions[i+1]-positions[i]);}
     }
-    stops[4].1
+    stops[4]
 }
-// GDI renders white antialiased glyphs on black. Convert that mask to
-// premultiplied BGRA, preserving fractional coverage at every glyph edge.
-fn shade_hover_mask(pixels:&mut [u8],w:usize,h:usize)->bool{
+fn mask_at(mask:&[u8],w:usize,h:usize,x:i32,y:i32)->u32{
+    if x<0||y<0||x>=w as i32||y>=h as i32{0}else{u32::from(mask[y as usize*w+x as usize])}
+}
+fn layer(dst:&mut [u8],color:u32,a:u32){
+    let a=a.min(255);
+    for (i,shift) in [16,8,0].into_iter().enumerate(){
+        dst[i]=((((color>>shift)&255)*a+u32::from(dst[i])*(255-a)+127)/255) as u8;
+    }
+    dst[3]=(a+(u32::from(dst[3])*(255-a)+127)/255) as u8;
+}
+fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
     if w==0||h==0||w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(pixels.len()){return false;}
-    let coverage=|p:&[u8]|->u8{((u16::from(p[0])+u16::from(p[1])+u16::from(p[2])+1)/3) as u8};
+    let mask:Vec<u8>=pixels.chunks_exact(4).map(|p|((u16::from(p[0])+u16::from(p[1])+u16::from(p[2])+1)/3) as u8).collect();
     let mut first=h;let mut last=0;
-    for (y,row) in pixels.chunks_exact(w*4).enumerate(){
-        if row.chunks_exact(4).any(|p|coverage(p)>=96){first=first.min(y);last=y;}
+    for (y,row) in mask.chunks_exact(w).enumerate(){
+        if row.iter().any(|&a|a>=96){first=first.min(y);last=y;}
     }
     if first==h{return false;}
-    for (y,row) in pixels.chunks_exact_mut(w*4).enumerate(){
-        let c=hover_face(y.saturating_sub(first) as u32,(last-first) as u32);
-        for p in row.chunks_exact_mut(4){
-            let a=coverage(p);
-            for (i,shift) in [16,8,0].into_iter().enumerate(){
-                p[i]=((((c>>shift)&255)*u32::from(a)+127)/255) as u8;
-            }
-            p[3]=a;
-        }
-    }
+    for y in 0..h{for x in 0..w{
+        let (xx,yy)=(x as i32,y as i32);
+        let at=|dx,dy|mask_at(&mask,w,h,xx+dx,yy+dy);
+        // Uneven dark brown patina near the letters, stronger below.
+        // Weighted dilation retains the gold grain through translucent grime.
+        let mut dirt=0u32;
+        for dy in -3i32..=3{for dx in -3i32..=3{
+            let dist=dx.abs()+dy.abs();
+            if dist<=4{dirt=dirt.max(at(dx,dy-1)*(5-dist as u32)/5);}
+        }}
+        let grain=((x as u32).wrapping_mul(73)^(y as u32).wrapping_mul(151)^((x*y) as u32).wrapping_mul(19))%43;
+        let grime=dirt*(116+grain)/255;
+        let mut shadow=0u32;
+        for dy in -1..=1{for dx in -1..=1{
+            shadow=shadow.max(at(dx-1,dy-2)*if dx==0&&dy==0{230}else{150}/255);
+        }}
+        let center=at(0,0);
+        let outline=at(-1,0).max(at(1,0)).max(at(0,-1)).max(at(0,1))*180/255;
+        let highlight=at(1,1)*145/255;
+        let dst=&mut pixels[(y*w+x)*4..(y*w+x+1)*4];
+        dst.fill(0);
+        layer(dst,rgb(62,37,11),grime);
+        layer(dst,rgb(20,10,3),shadow);
+        layer(dst,rgb(42,19,4),outline);
+        layer(dst,match state{InviteState::Pressed=>rgb(246,113,62),_=>rgb(255,226,147)},highlight);
+        layer(dst,invite_face(state,y.saturating_sub(first) as u32,(last-first) as u32),center);
+    }}
     true
 }
-unsafe fn draw_hover_face(dc:H,font:H,text:&[u16])->bool{
+unsafe fn draw_invite_face(dc:H,font:H,text:&[u16],state:InviteState)->bool{
     let w=INVITE_TEXT.right-INVITE_TEXT.left;
     let h=INVITE_TEXT.bottom-INVITE_TEXT.top;
     let info=BitmapInfo{size:40,width:w,height:-h,planes:1,bits:32,compression:0,
@@ -391,14 +447,25 @@ unsafe fn draw_hover_face(dc:H,font:H,text:&[u16])->bool{
     let old_font=SelectObject(mem,font);
     let mut ok=false;
     if !old_font.is_null()&&old_font as isize != -1{
-        ptr::write_bytes(bits.cast::<u8>(),0,(w*h*4) as usize);
-        SetBkMode(mem,1);SetTextColor(mem,rgb(255,255,255));
-        let mut r=rect(0,0,w,h);
-        let drawn=DrawTextW(mem,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
-        let flushed=GdiFlush()!=0;
-        if drawn&&flushed{
-            let pixels=std::slice::from_raw_parts_mut(bits.cast::<u8>(),(w*h*4) as usize);
-            if shade_hover_mask(pixels,w as usize,h as usize){
+        // Cache the small premultiplied glyph layer for the current text
+        // and state, avoiding per-frame dilation and font rasterization.
+        static CACHE:OnceLock<Mutex<Option<(Vec<u16>,InviteState,Vec<u8>)>>>=OnceLock::new();
+        if let Ok(mut cache)=CACHE.get_or_init(||Mutex::new(None)).lock(){
+            if cache.as_ref().is_none_or(|(t,s,_)|t.as_slice()!=text||*s!=state){
+                ptr::write_bytes(bits.cast::<u8>(),0,(w*h*4) as usize);
+                SetBkMode(mem,1);SetTextColor(mem,rgb(255,255,255));
+                let mut r=rect(0,0,w,h);
+                let drawn=DrawTextW(mem,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
+                let flushed=GdiFlush()!=0;
+                if drawn&&flushed{
+                    let pixels=std::slice::from_raw_parts_mut(bits.cast::<u8>(),(w*h*4) as usize);
+                    if shade_invite_mask(pixels,w as usize,h as usize,state){
+                        *cache=Some((text.to_vec(),state,pixels.to_vec()));
+                    }else{*cache=None;}
+                }else{*cache=None;}
+            }
+            if let Some((_,_,pixels))=cache.as_ref(){
+                ptr::copy_nonoverlapping(pixels.as_ptr(),bits.cast::<u8>(),pixels.len());
                 ok=AlphaBlend(dc,INVITE_TEXT.left,INVITE_TEXT.top,w,h,mem,0,0,w,h,0x01ff0000)!=0;
                 GdiFlush();
             }
@@ -471,7 +538,7 @@ impl Painter{
         }
         DeleteObject(font);
     }
-    unsafe fn invite_text(&mut self,s:&str,hovered:bool){
+    unsafe fn invite_text(&mut self,s:&str,state:InviteState){
         // Isolate the taller condensed lettering from every other panel
         // text style. An explicit width also reduces platform-dependent
         // differences when Wine substitutes a local font.
@@ -482,11 +549,14 @@ impl Painter{
         if old.is_null()||old as isize == -1{self.ok=false;}else{
             SetBkMode(self.dc,1);
             let text:Vec<u16>=s.encode_utf16().collect();
-            for (i,((dx,dy),color)) in INVITE_RELIEF.into_iter().zip(invite_lettering(hovered)).enumerate(){
-                if hovered&&i==2&&draw_hover_face(self.dc,font,&text){continue;}
-                let mut r=offset_rect(INVITE_TEXT,dx,dy);
-                SetTextColor(self.dc,color);
-                self.ok&=DrawTextW(self.dc,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
+            if !draw_invite_face(self.dc,font,&text,state){
+                let mut colors=invite_lettering(state!=InviteState::Normal);
+                if state==InviteState::Pressed{colors[2]=rgb(230,32,8);}
+                for ((dx,dy),color) in INVITE_RELIEF.into_iter().zip(colors){
+                    let mut r=offset_rect(INVITE_TEXT,dx,dy);
+                    SetTextColor(self.dc,color);
+                    self.ok&=DrawTextW(self.dc,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
+                }
             }
             SelectObject(self.dc,old);
         }
@@ -718,7 +788,8 @@ pub unsafe fn draw(dc:H,view:Rect)->bool{
         }
         let label=invite_label(language(),!no_gamepad());
         let hovered=INVITE_HOVER.load(Ordering::Acquire);
-        p.invite_text(label,hovered);
+        let state=if hovered&&invite_press_active(){InviteState::Pressed}else if hovered{InviteState::Hover}else{InviteState::Normal};
+        p.invite_text(label,state);
         if textured{if let Some(cursor)=cursor{cursor.finish(dc,hovered);}}
     }
     let restored=RestoreDC(dc,saved)!=0;
@@ -866,28 +937,47 @@ mod tests{
             assert!((invite_label(lang,detected).chars().count() as i32)*INVITE_TEXT_WIDTH<INVITE_TEXT.right-INVITE_TEXT.left);
         }}
     }
-    #[test]fn hover_gradient_follows_visible_ink_and_preserves_alpha(){
-        assert_eq!(hover_face(0,20),rgb(255,238,167));
-        assert_eq!(hover_face(10,20),rgb(255,145,32));
-        assert_eq!(hover_face(20,20),rgb(210,44,5));
-        assert_eq!(hover_face(25,20),hover_face(20,20));
-        for y in 1..=20{
-            assert!((hover_face(y,20)>>8&255)<=(hover_face(y-1,20)>>8&255));
+    #[test]fn invite_gradient_and_patina_preserve_premultiplication(){
+        assert_eq!(invite_face(InviteState::Hover,0,20),rgb(255,213,122));
+        assert_eq!(invite_face(InviteState::Hover,10,20),rgb(255,123,12));
+        assert_eq!(invite_face(InviteState::Hover,20,20),rgb(172,18,2));
+        for state in [InviteState::Normal,InviteState::Hover,InviteState::Pressed]{
+            let (w,h)=(20,15);
+            let mut pixels=vec![0u8;w*h*4];
+            for y in 4..=9{
+                let i=(y*w+9)*4;
+                pixels[i..i+4].copy_from_slice(&[255,255,255,0]);
+            }
+            assert!(shade_invite_mask(&mut pixels,w,h,state));
+            assert_eq!(&pixels[(4*w+9)*4..(4*w+9)*4+4],
+                &{let c=invite_face(state,0,5);[(c>>16) as u8,(c>>8) as u8,c as u8,255]});
+            assert!(pixels[(11*w+10)*4+3]>100); // dark lower shadow
+            assert!(pixels[(7*w+7)*4+3]>0); // nearby patina
+            assert_eq!(&pixels[..4],&[0;4]);
+            assert!(pixels.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
         }
-        let mut pixels=vec![0u8;2*7*4];
-        for y in 2..=4{
-            pixels[y*8..y*8+4].copy_from_slice(&[255,255,255,0]);
-            pixels[y*8+4..y*8+8].copy_from_slice(&[128,128,128,0]);
-        }
-        assert!(shade_hover_mask(&mut pixels,2,7));
-        assert_eq!(&pixels[16..20],&[167,238,255,255]);
-        assert_eq!(&pixels[24..28],&[32,145,255,255]);
-        assert_eq!(&pixels[32..36],&[5,44,210,255]);
-        assert_eq!(&pixels[36..40],&[3,22,105,128]);
-        assert_eq!(&pixels[..16],&[0;16]);
-        assert_eq!(&pixels[40..],&[0;16]);
-        assert!(!shade_hover_mask(&mut [0;4],1,1));
-        assert!(!shade_hover_mask(&mut [0;4],2,1));
+        assert!(!shade_invite_mask(&mut [0;4],1,1,InviteState::Hover));
+        assert!(!shade_invite_mask(&mut [0;4],2,1,InviteState::Hover));
+    }
+    #[test]fn invite_press_release_and_cancel_are_scoped(){
+        let mut s=Input::default();
+        assert!(!invite_mouse_step(&mut s,0x80,false,true,false,true));
+        assert!(invite_mouse_step(&mut s,0x80,false,true,true,true));
+        assert!(s.invite_armed&&!s.open);
+        assert!(invite_mouse_step(&mut s,0x80,true,true,false,true));
+        assert!(s.invite_armed&&!s.open);
+        assert!(invite_mouse_step(&mut s,0,true,false,false,true));
+        assert!(!s.invite_armed&&!s.open);
+        assert!(invite_mouse_step(&mut s,0x80,false,true,true,true));
+        assert!(invite_mouse_step(&mut s,0,false,false,true,true));
+        assert!(!s.invite_armed&&s.open);
+        assert!(s.pad_block);
+        assert!(invite_mouse_step(&mut s,0x80,false,true,false,true));
+        assert!(!s.open);
+        assert!(invite_mouse_step(&mut s,0,false,false,false,true));
+        assert!(!invite_mouse_step(&mut s,0,false,false,false,true));
+        assert!(invite_mouse_step(&mut s,0x80,false,true,true,true));
+        leave_controls(&mut s);assert!(!s.invite_armed);
     }
     #[test]fn invite_hit_matches_visible_bounds(){
         assert!(invite_hit(222,275));assert!(invite_hit(124,260));

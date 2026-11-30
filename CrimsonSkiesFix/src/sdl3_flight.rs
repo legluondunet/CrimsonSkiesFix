@@ -520,7 +520,12 @@ unsafe fn capture_modal_mouse()->bool{
     let y=project(0x75ccc4,0x75ccdc,0x6357f8,600);
     let left_edge=buttons&0x80!=0&&read32(0x75caec)&0x80==0;
     if !crate::menu_controls_panel::mouse_event(buttons,moved,x,y,left_edge){return false;}
-    for a in [0x75cad0,0x75cad4,0x75cad8,0x75cadc,0x75caec,0x75ccd8,0x75ccdc,0x75cce0]{write32(a,0);}
+    for a in [0x75cad0,0x75cad4,0x75cad8,0x75cadc,0x75caec]{write32(a,0);}
+    // While the new button is held, allow the original cursor to move.
+    // On release/open and modal dismissal retain existing suppression.
+    if !crate::menu_controls_panel::invite_press_active(){
+        for a in [0x75ccd8,0x75ccdc,0x75cce0]{write32(a,0);}
+    }
     true
 }
 // Exact original keyboard poll reads 16-byte DIDEVICEOBJECTDATA records
