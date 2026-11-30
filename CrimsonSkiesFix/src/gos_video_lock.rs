@@ -361,6 +361,29 @@ fn read_original_video(base: &Path) -> Result<Vec<u8>, String> {
     let video = named(&entries, VIDEO_PATH).ok_or("original GOS VIDEO.SCRIPT missing")?;
     inflate(&bytes, video)
 }
+/// Read only the original installed cursor artwork; no retail pixels are
+/// shipped or written to disk. Reuse the same authenticated archive parser.
+pub fn read_original_cursor_pair() -> Result<[Vec<u8>; 2], String> {
+    let (base, _) = paths()?;
+    let size = fs::metadata(&base).map_err(|e| e.to_string())?.len();
+    let expected = supported_base_archive_hash(size)
+        .ok_or("unsupported original cursor archive size")?;
+    let bytes = fs::read(&base).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != size || exe_gate::sha256(&bytes) != expected {
+        return Err("unsupported original cursor archive SHA-256".into());
+    }
+    let entries = parse(&bytes)?;
+    let member = |name| -> Result<Vec<u8>, String> {
+        let entry = named(&entries, name).ok_or("original cursor PNG missing")?;
+        if entry.expanded == 0 || entry.expanded > 16384 || entry.compressed > 16384 {
+            return Err("original cursor PNG outside size bound".into());
+        }
+        inflate(&bytes, entry)
+    };
+    Ok([member("ASSETS/GRAPHICS/PASSIVEPOINTERZ.PNG")?,
+        member("ASSETS/GRAPHICS/ACTIVEPOINTERZ.PNG")?])
+}
+
 fn original_airframe(overlay: &[u8]) -> Result<Payload, String> {
     let members = parse(overlay)?;
     if members.len() != 1 || members[0].name != AIRFRAME_PATH {

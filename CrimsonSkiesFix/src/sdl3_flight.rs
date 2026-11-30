@@ -562,13 +562,22 @@ unsafe extern "C" fn keyboard_poll_hook(callback:i32){
     }
 }
 unsafe extern "C" fn cursor_hook(){
-    if MODE.load(Ordering::Acquire)==ACTIVE&&OWNER.load(Ordering::Acquire)==GetCurrentThreadId(){
+    let owner=MODE.load(Ordering::Acquire)==ACTIVE&&OWNER.load(Ordering::Acquire)==GetCurrentThreadId();
+    if owner{
         // Merge the already-validated pad cursor before scoped hit testing.
         FLIGHT.with(|s|if let Ok(mut s)=s.try_borrow_mut(){if let Some(f)=s.as_mut(){f.menu_cursor();}});
         capture_modal_mouse();
     }
     let original:unsafe extern "C" fn()=std::mem::transmute(CURSOR_INTEGRATE);
     original();
+    // Read the exact native position after the existing integration.
+    // No OS cursor query, motion injection or extra executable hook.
+    if owner{
+        let position=if foreground()&&(read32(0x75ccb8),read32(0x75ccbc))==(800,600){
+            Some((read32(0x75ccc0) as i32,read32(0x75ccc4) as i32))
+        }else{None};
+        crate::menu_controls_panel::observe_native_cursor(position);
+    }
 }
 unsafe extern "C" fn script_key_hook(key:u32)->u32{
     let original:unsafe extern "C" fn(u32)->u32=std::mem::transmute(NATIVE_KEY);

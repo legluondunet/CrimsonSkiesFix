@@ -1,6 +1,6 @@
 //! Modal static controls diagram, with active SDL3 controller artwork.
 //! Only the exact observed Controls Preferences page; original UI remains.
-use std::{ffi::c_void,ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU8,Ordering}},time::{Duration,Instant}};
+use std::{ffi::c_void,ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU8,AtomicU32,Ordering}},time::{Duration,Instant}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
 const NONE:u8=0;
@@ -14,6 +14,20 @@ static INVENTORY:AtomicU8=AtomicU8::new(0);
 // Only the installed SDL3 backend publishes inventory; native flight input stays untouched.
 static INVENTORY_READY:AtomicBool=AtomicBool::new(false);
 static INVITE_HOVER:AtomicBool=AtomicBool::new(false);
+// Actual integer GOS cursor after native integration, not OS cursor or
+// projected mouse delta. Zero is the invalid sentinel.
+static NATIVE_CURSOR:AtomicU32=AtomicU32::new(0);
+pub fn observe_native_cursor(position:Option<(i32,i32)>){
+    let position=position.filter(|&(x,y)| (0..800).contains(&x)&&(0..600).contains(&y));
+    let position=if context(){position}else{None};
+    let encoded=position.map_or(0,|(x,y)|1+((y as u32)<<16)+x as u32);
+    NATIVE_CURSOR.store(encoded,Ordering::Release);
+    INVITE_HOVER.store(position.is_some_and(|(x,y)|invite_hit(x,y)),Ordering::Release);
+}
+fn native_cursor()->Option<(i32,i32)>{
+    NATIVE_CURSOR.load(Ordering::Acquire).checked_sub(1)
+        .map(|v|((v&0xffff) as i32,(v>>16) as i32))
+}
 fn preferred_family(active:u8,inventory:u8)->u8{
     if active!=0{active}else{inventory&3}
 }
@@ -86,6 +100,7 @@ pub fn device_removed(){
     if let Ok(mut s)=input().lock(){takeover(&mut s);}
 }
 pub fn reset_input(){
+    NATIVE_CURSOR.store(0,Ordering::Release);
     INVITE_HOVER.store(false,Ordering::Release);
     if let Ok(mut s)=input().lock(){close(&mut s,"focus-reset");*s=Input::default();}
 }
@@ -101,6 +116,7 @@ fn expire_preview(s:&mut Input,now:Instant){
     }
 }
 fn leave_controls(s:&mut Input){
+    NATIVE_CURSOR.store(0,Ordering::Release);
     INVITE_HOVER.store(false,Ordering::Release);
     close(s,"page-exit");
     s.mouse_block=false;
@@ -161,7 +177,6 @@ pub fn mouse_event(buttons:u32,moved:bool,x:i32,y:i32,left_edge:bool)->bool{
     let Ok(mut s)=input().lock()else{return false;};
     expire_preview(&mut s,Instant::now());
     let hover=!s.open&&invite_hit(x,y);
-    INVITE_HOVER.store(hover,Ordering::Release);
     let open_click=LAST_PRESENT.load(Ordering::Acquire)==1&&left_edge&&hover;
     mouse_step(&mut s,buttons,moved,open_click)
 }
@@ -583,6 +598,11 @@ pub unsafe fn draw(dc:H,view:Rect)->bool{
         // Single gold button attached to the existing native frame.
         // Its logical bounds are shared with the cursor hit test.
         let plaque=rect(INVITE_LEFT,INVITE_TOP,INVITE_RIGHT,INVITE_BOTTOM);
+        // Keep the already-rendered genuine GOS sprite above the added
+        // plaque and label. The outer RestoreDC removes the scoped clip.
+        if let Some((x,y))=native_cursor(){
+            crate::menu_cursor_layer::protect(dc,x,y,plaque);
+        }
         let textured=crate::menu_controls_art::draw_native_decoration(dc);
         if !textured{p.plate(plaque);}
         let b=labels(family);
