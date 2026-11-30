@@ -358,6 +358,12 @@ fn decoration()->Option<&'static [u8]>{
         Some(pixels)
     }).as_deref()
 }
+/// Coverage of the exact premultiplied button texture on the logical
+/// frame. The lettering is confined to the opaque interior.
+pub fn decoration_alpha(x:i32,y:i32)->u8{
+    if !(0..DEC_W as i32).contains(&x)||!(180..180+DEC_H as i32).contains(&y){return 0;}
+    decoration().map_or(0,|p|p[(((y-180) as usize)*DEC_W+x as usize)*4+3])
+}
 pub unsafe fn draw_native_decoration(dc:H)->bool{
     if dc.is_null(){return false;}
     let Some(pixels)=decoration()else{return false;};

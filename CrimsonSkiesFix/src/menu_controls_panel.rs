@@ -602,20 +602,30 @@ pub unsafe fn draw(dc:H,view:Rect)->bool{
         // Single gold button attached to the existing native frame.
         // Its logical bounds are shared with the cursor hit test.
         let plaque=rect(INVITE_LEFT,INVITE_TOP,INVITE_RIGHT,INVITE_BOTTOM);
-        // Keep the already-rendered genuine GOS sprite above the added
-        // plaque and label. The outer RestoreDC removes the scoped clip.
-        if let Some((x,y))=native_cursor(){
-            crate::menu_cursor_layer::protect(dc,x,y,plaque);
-        }
+        // Identify the cursor before painting the button, then repair
+        // its alpha over the finished texture and lettering.
+        let cursor=native_cursor().and_then(|(x,y)|
+            crate::menu_cursor_layer::prepare(dc,x,y,plaque));
         let textured=crate::menu_controls_art::draw_native_decoration(dc);
-        if !textured{p.plate(plaque);}
+        if !textured{
+            if let Some(cursor)=cursor.as_ref(){cursor.clip_fallback(dc);}
+            p.plate(plaque);
+        }
         let label=invite_label(language(),!no_gamepad());
         let size=15;
         // Match the native Apply/Reset orange lettering when hovered.
         let hovered=INVITE_HOVER.load(Ordering::Acquire);
-        let color=if hovered{rgb(255,149,48)}else if textured{rgb(255,235,174)}else{LIGHT};
-        if textured{p.text(rect(312,524,594,546),label,size,true,1,DARK);}
+        let color=if hovered{rgb(255,111,12)}else if textured{rgb(255,235,174)}else{LIGHT};
+        if hovered{
+            // A narrow warm-dark outline separates saturated orange
+            // lettering from the similarly colored brass background.
+            let outline=rgb(52,21,6);
+            for (dx,dy) in [(-1,0),(1,0),(0,-1),(0,1)]{
+                p.text(rect(312+dx,523+dy,594+dx,545+dy),label,size,true,1,outline);
+            }
+        }else if textured{p.text(rect(312,524,594,546),label,size,true,1,DARK);}
         p.text(rect(312,523,594,545),label,size,true,1,color);
+        if textured{if let Some(cursor)=cursor{cursor.finish(dc);}}
     }
     let restored=RestoreDC(dc,saved)!=0;
     if p.ok&&restored{DRAW_KIND.store(if shown{2}else{1},Ordering::Release);true}else{fail_preview();false}

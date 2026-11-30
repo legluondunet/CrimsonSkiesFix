@@ -1,7 +1,7 @@
 //! Preserve the original software cursor through the added Controls invite.
 //! The game has already rendered its 40x40 GOS cursor into the source
-//! frame. Exclude its verified silhouette from our late GDI decoration.
-//! Never draw another cursor, change OS visibility, or modify game data.
+//! frame. Recompose its original alpha against the late GDI decoration.
+//! Never draw a second cursor, change OS visibility, or modify game data.
 use std::{ffi::c_void,io::Read,ptr,sync::{OnceLock,atomic::{AtomicBool,Ordering}}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
@@ -94,6 +94,7 @@ extern "system"{
     fn SaveDC(dc:H)->i32;
     fn RestoreDC(dc:H,saved:i32)->i32;
     fn ExcludeClipRect(dc:H,l:i32,t:i32,r:i32,b:i32)->i32;
+    fn StretchDIBits(dc:H,x:i32,y:i32,w:i32,h:i32,sx:i32,sy:i32,sw:i32,sh:i32,bits:*const c_void,info:*const BitmapInfo,usage:u32,rop:u32)->i32;
 }
 unsafe fn capture(dc:H,x:i32,y:i32)->Option<Vec<u8>>{
     let mem=CreateCompatibleDC(dc);
@@ -147,35 +148,88 @@ fn overlaps(x:i32,y:i32,plaque:Rect)->bool{
     x-SEARCH<plaque.right&&y-SEARCH<plaque.bottom&&
         x+SIDE as i32+SEARCH>plaque.left&&y+SIDE as i32+SEARCH>plaque.top
 }
-pub unsafe fn protect(dc:H,x:i32,y:i32,plaque:Rect){
-    if dc.is_null()||!overlaps(x,y,plaque){return;}
+pub struct CursorPatch{
+    left:i32,top:i32,dx:usize,dy:usize,index:usize,
+    sprite:&'static [u8],before:Vec<u8>,
+}
+pub unsafe fn prepare(dc:H,x:i32,y:i32,plaque:Rect)->Option<CursorPatch>{
+    if dc.is_null()||!overlaps(x,y,plaque){return None;}
     let (left,top)=(x-SEARCH,y-SEARCH);
-    if left<0||top<0||left+CAP as i32>800||top+CAP as i32>600{return;}
-    let Some(sprites)=sprites()else{return;};
-    let Some(frame)=capture(dc,left,top)else{return;};
-    let Some((i,dx,dy))=match_sprite(&frame,sprites)else{
+    if left<0||top<0||left+CAP as i32>800||top+CAP as i32>600{return None;}
+    let sprites=sprites()?;
+    let before=capture(dc,left,top)?;
+    let Some((index,dx,dy))=match_sprite(&before,sprites)else{
         if crate::cfg().log_enabled&&!MISS_LOG.swap(true,Ordering::AcqRel){
-            crate::log("MENU-CURSOR-LAYER: native cursor match not confirmed; no clip applied");
+            crate::log("MENU-CURSOR-LAYER: native cursor match not confirmed; no alpha repair applied");
         }
-        return;
+        return None;
     };
-    let (sx,sy)=(left+dx as i32,top+dy as i32);
-    let sprite=&sprites[i];
-    let saved=SaveDC(dc);if saved==0{return;}
-    for yy in -1..=SIDE as i32{
-        let mut xx=-1;
-        while xx<=SIDE as i32{
-            if !protected(sprite,xx,yy){xx+=1;continue;}
-            let start=xx;
-            while xx<=SIDE as i32&&protected(sprite,xx,yy){xx+=1;}
-            if ExcludeClipRect(dc,sx+start,sy+yy,sx+xx,sy+yy+1)==0{
-                RestoreDC(dc,saved);return;
+    Some(CursorPatch{left,top,dx,dy,index,sprite:&sprites[index],before})
+}
+// Existing frame N = cursor over background. After the button draw,
+// P = button over N. Move the cursor in front of that same button:
+// result = (1-s)*P + s*(1-a)*N + s*a*C,
+// where s is cursor alpha, a is button alpha, C is cursor RGB.
+// For fully opaque cursor texels use the actual native RGB readback.
+// No inverse alpha division (unstable on near-opaque texels).
+fn recompose_channel(before:u8,after:u8,source:u8,s:u8,a:u8)->u8{
+    if s==0||a==0{return after;}
+    let (s,a)=(u32::from(s),u32::from(a));
+    let source=if s==255{before}else{source};
+    let n=(255-s)*255*u32::from(after)
+        +s*(255-a)*u32::from(before)+s*a*u32::from(source);
+    ((n+32512)/65025) as u8
+}
+fn recompose(before:&[u8],after:&mut [u8],sprite:&[u8],dx:usize,dy:usize,coverage:impl Fn(usize,usize)->u8)->bool{
+    if before.len()!=CAP*CAP*4||after.len()!=before.len()||sprite.len()!=PIXELS||
+        dx>CAP-SIDE||dy>CAP-SIDE{return false;}
+    let mut changed=false;
+    for y in 0..SIDE{for x in 0..SIDE{
+        let at=(y*SIDE+x)*4;
+        let s=sprite[at+3];
+        if s==0{continue;}
+        let (px,py)=(x+dx,y+dy);
+        let a=coverage(px,py);
+        if a==0{continue;}
+        let out=(py*CAP+px)*4;
+        for channel in 0..3{
+            let value=recompose_channel(before[out+channel],after[out+channel],sprite[at+2-channel],s,a);
+            changed|=value!=after[out+channel];
+            after[out+channel]=value;
+        }
+    }}
+    changed
+}
+impl CursorPatch{
+    // The vector fallback has no authenticated alpha plane. Retain the
+    // old conservative clip only for that exceptional path.
+    pub unsafe fn clip_fallback(&self,dc:H){
+        let (sx,sy)=(self.left+self.dx as i32,self.top+self.dy as i32);
+        let saved=SaveDC(dc);if saved==0{return;}
+        for yy in -1..=SIDE as i32{
+            let mut xx=-1;
+            while xx<=SIDE as i32{
+                if !protected(self.sprite,xx,yy){xx+=1;continue;}
+                let start=xx;
+                while xx<=SIDE as i32&&protected(self.sprite,xx,yy){xx+=1;}
+                if ExcludeClipRect(dc,sx+start,sy+yy,sx+xx,sy+yy+1)==0{
+                    RestoreDC(dc,saved);return;
+                }
             }
         }
+        // Outer caller restores the saved clip.
     }
-    // Caller owns the outer SaveDC/RestoreDC, which discards this layer.
-    if crate::cfg().log_enabled&&!MATCH_LOG.swap(true,Ordering::AcqRel){
-        crate::log(&format!("MENU-CURSOR-LAYER: existing native GOS cursor pixels preserved above invite state={} delta=({},{})",if i==0{"passive"}else{"active"},sx-x,sy-y));
+    pub unsafe fn finish(self,dc:H){
+        let Some(mut after)=capture(dc,self.left,self.top)else{return;};
+        let changed=recompose(&self.before,&mut after,self.sprite,self.dx,self.dy,|x,y|
+            crate::menu_controls_art::decoration_alpha(self.left+x as i32,self.top+y as i32));
+        if !changed{return;}
+        let result=StretchDIBits(dc,self.left,self.top,CAP as i32,CAP as i32,
+            0,0,CAP as i32,CAP as i32,after.as_ptr().cast(),&info(),0,0x00cc0020);
+        if result>0&&crate::cfg().log_enabled&&!MATCH_LOG.swap(true,Ordering::AcqRel){
+            crate::log(&format!("MENU-CURSOR-LAYER: native cursor alpha recomposed over finished invite state={} delta=({},{})",
+                if self.index==0{"passive"}else{"active"},self.dx as i32-SEARCH,self.dy as i32-SEARCH));
+        }
     }
 }
 #[cfg(test)]
@@ -198,6 +252,34 @@ mod tests{
         assert_eq!(unfilter(&raw),Some(original));
         raw[0]=5;assert!(unfilter(&raw).is_none());
         assert!(decode(b"not a PNG").is_none());
+    }
+    #[test]fn alpha_recomposition_matches_correct_layer_order(){
+        let blend=|fg:u8,bg:u8,a:u8|->u8{
+            ((u32::from(fg)*u32::from(a)+u32::from(bg)*(255-u32::from(a))+127)/255) as u8
+        };
+        for s in [0,1,6,22,34,128,210,235,254,255]{
+            for a in [0,1,64,128,191,254,255]{
+                for (cursor,background,button) in [(240,10,150),(12,220,70),(100,30,255)]{
+                    let before=blend(cursor,background,s);
+                    let after=blend(button,before,a);
+                    let expected=blend(cursor,blend(button,background,a),s);
+                    assert!(recompose_channel(before,after,cursor,s,a).abs_diff(expected)<=1);
+                }
+            }
+        }
+        assert_eq!(recompose_channel(91,177,89,255,255),91);
+        assert_eq!(recompose_channel(91,177,89,0,255),177);
+        assert_eq!(recompose_channel(91,177,89,255,0),177);
+    }
+    #[test]fn repair_touches_only_sprite_and_button_intersection(){
+        let before=vec![40u8;CAP*CAP*4];let mut after=vec![180u8;CAP*CAP*4];
+        let mut sprite=vec![0u8;PIXELS];
+        sprite[..4].copy_from_slice(&[200,100,20,128]);
+        sprite[4..8].copy_from_slice(&[200,100,20,255]);
+        assert!(recompose(&before,&mut after,&sprite,3,2,|x,y|if (x,y)==(3,2){255}else{0}));
+        let at=(2*CAP+3)*4;
+        assert_eq!(&after[at..at+4],&[100,140,190,180]);
+        assert!(after.iter().enumerate().all(|(i,&v)| (at..at+3).contains(&i)||v==180));
     }
     #[test]fn matches_only_existing_sprite_and_preserves_shape(){
         let mut a=vec![0u8;PIXELS];
