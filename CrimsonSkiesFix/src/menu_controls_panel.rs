@@ -334,8 +334,8 @@ fn invite_lettering(hovered:bool)->[u32;3]{
     if hovered{[rgb(36,12,4),rgb(255,222,141),rgb(255,128,12)]}
     else{[rgb(65,42,14),rgb(255,244,190),rgb(249,221,141)]}
 }
-const INVITE_TEXT:Rect=Rect{left:132,top:262,right:312,bottom:287};
-const INVITE_TEXT_HEIGHT:i32=19;
+const INVITE_TEXT:Rect=Rect{left:132,top:261,right:312,bottom:284};
+const INVITE_TEXT_HEIGHT:i32=18;
 const INVITE_TEXT_WIDTH:i32=7;
 const INVITE_RELIEF:[(i32,i32);3]=[(1,1),(-1,-1),(0,0)];
 fn offset_rect(r:Rect,dx:i32,dy:i32)->Rect{rect(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy)}
@@ -476,7 +476,7 @@ impl Painter{
         // text style. An explicit width also reduces platform-dependent
         // differences when Wine substitutes a local font.
         let face:Vec<u16>="Arial Narrow".encode_utf16().chain([0]).collect();
-        let font=CreateFontW(-INVITE_TEXT_HEIGHT,INVITE_TEXT_WIDTH,0,0,if hovered{700}else{500},0,0,0,1,0,0,4,0,face.as_ptr());
+        let font=CreateFontW(-INVITE_TEXT_HEIGHT,INVITE_TEXT_WIDTH,0,0,500,0,0,0,1,0,0,4,0,face.as_ptr());
         if font.is_null(){self.ok=false;return;}
         let old=SelectObject(self.dc,font);
         if old.is_null()||old as isize == -1{self.ok=false;}else{

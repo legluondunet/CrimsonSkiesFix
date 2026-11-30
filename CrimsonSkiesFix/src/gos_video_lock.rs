@@ -384,6 +384,25 @@ pub fn read_original_cursor_pair() -> Result<[Vec<u8>; 2], String> {
         member("ASSETS/GRAPHICS/ACTIVEPOINTERZ.PNG")?])
 }
 
+/// Read the short-labelled native Preferences button atlas from the
+/// authenticated installation. No retail artwork is distributed.
+pub fn read_original_audio_button() -> Result<Vec<u8>, String> {
+    let (base, _) = paths()?;
+    let size = fs::metadata(&base).map_err(|e| e.to_string())?.len();
+    let expected = supported_base_archive_hash(size)
+        .ok_or("unsupported original button archive size")?;
+    let bytes = fs::read(&base).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != size || exe_gate::sha256(&bytes) != expected {
+        return Err("unsupported original button archive SHA-256".into());
+    }
+    let entries = parse(&bytes)?;
+    let entry = named(&entries, "ASSETS/GRAPHICS/PF_B_AUDIO.PNG")
+        .ok_or("original audio button atlas missing")?;
+    if entry.expanded == 0 || entry.expanded > 512*1024 || entry.compressed > 512*1024 {
+        return Err("original button atlas outside size bound".into());
+    }
+    inflate(&bytes, entry)
+}
 fn original_airframe(overlay: &[u8]) -> Result<Payload, String> {
     let members = parse(overlay)?;
     if members.len() != 1 || members[0].name != AIRFRAME_PATH {

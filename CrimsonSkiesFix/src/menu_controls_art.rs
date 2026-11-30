@@ -377,8 +377,57 @@ fn relocate_invite(source:&[u8])->Option<Vec<u8>>{
     }}
     Some(button)
 }
+const NATIVE_W:usize=221;
+const NATIVE_H:usize=42;
+// The Preferences Audio atlas has four 221x42 states. Use its normal
+// gold state (second row). The label is baked in, so reconstruct only
+// the central gold field from nearby unlettered gold in that same row.
+// Preserve both lateral lugs, the dark rim, and the lower metallic rail.
+fn native_invite(atlas:&[u8])->Option<Vec<u8>>{
+    if atlas.len()!=NATIVE_W*NATIVE_H*4*4{return None;}
+    let mut tile=atlas[NATIVE_W*NATIVE_H*4..NATIVE_W*NATIVE_H*8].to_vec();
+    let original=tile.clone();
+    for y in 7usize..32{for x in 68usize..153{
+        let i=(y*NATIVE_W+x)*4;
+        let l=(y*NATIVE_W+30+(x-68)%35)*4;
+        let r=(y*NATIVE_W+156+(x-68)%35)*4;
+        let blend=((x-68)*16/84).min(16) as u16;
+        let feather=3usize.min(x-68).min(152-x).min(y-7).min(31-y) as u16;
+        // The text lies on the opaque plaque. Do not edit any silhouette.
+        if original[i+3]!=255||original[l+3]!=255||original[r+3]!=255{continue;}
+        for k in 0..3{
+            let gold=(u16::from(original[l+k])*(16-blend)+u16::from(original[r+k])*blend+8)/16;
+            tile[i+k]=((u16::from(original[i+k])*(3-feather)+gold*feather+1)/3) as u8;
+        }
+    }}
+    let mut out=vec![0u8;BUTTON_W*BUTTON_H*4];
+    // Box average in premultiplied space, so the transparent steel rim
+    // remains free of black fringes. Sample at four subpixel positions.
+    for y in 0..BUTTON_H{for x in 0..BUTTON_W{
+        let mut sum=[0u32;4];
+        for oy in [1,3]{for ox in [1,3]{
+            let sx=(4*x+ox)*NATIVE_W/(4*BUTTON_W);
+            let sy=(4*y+oy)*NATIVE_H/(4*BUTTON_H);
+            let i=(sy*NATIVE_W+sx)*4;
+            let alpha=u32::from(tile[i+3]);
+            for k in 0..3{sum[k]+=u32::from(tile[i+2-k])*alpha;}
+            sum[3]+=alpha;
+        }}
+        let j=(y*BUTTON_W+x)*4;
+        for k in 0..3{out[j+k]=((sum[k]+510)/1020) as u8;}
+        out[j+3]=((sum[3]+2)/4) as u8;
+    }}
+    Some(out)
+}
 fn decoration()->Option<&'static [u8]>{
     DECOR.get_or_init(||{
+        if let Some(native)=crate::gos_video_lock::read_original_audio_button().ok()
+            .and_then(|png|crate::menu_cursor_layer::decode_rgba(&png,NATIVE_W,NATIVE_H*4,512*1024))
+            .and_then(|rgba|native_invite(&rgba)){
+            if crate::cfg().log_enabled{crate::log("MENU-CONTROLS-ART: authenticated native PF_B_AUDIO button chassis, gold field reconstructed in memory");}
+            return Some(native);
+        }
+        if crate::cfg().log_enabled{crate::log("MENU-CONTROLS-ART: original button atlas unavailable; using previous authenticated decoration");}
         let mut pixels=premultiplied_half(&unpack(pack()?,4)?)?;
         remove_invite_keycap(&mut pixels)?;
         relocate_invite(&pixels)
@@ -521,6 +570,26 @@ mod tests{
         assert_eq!(&out[4..8],&[0,0,0,0]);
         assert!(out.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
         assert!(premultiplied_half(&raw[..4]).is_none());
+    }
+    #[test]fn native_atlas_uses_gold_state_and_preserves_transparent_rim(){
+        let mut atlas=vec![0u8;NATIVE_W*NATIVE_H*16];
+        let offset=NATIVE_W*NATIVE_H*4;
+        for y in 4..38{for x in 3..218{
+            let i=offset+(y*NATIVE_W+x)*4;
+            atlas[i..i+4].copy_from_slice(&[200,140,60,255]);
+        }}
+        // A central baked label, safely within the replacement field.
+        for y in 12..27{for x in 90..130{
+            let i=offset+(y*NATIVE_W+x)*4;
+            atlas[i..i+4].copy_from_slice(&[255,0,0,255]);
+        }}
+        let out=native_invite(&atlas).unwrap();
+        assert_eq!(out.len(),BUTTON_W*BUTTON_H*4);
+        assert_eq!(&out[..4],&[0;4]);
+        let center=(BUTTON_H/2*BUTTON_W+BUTTON_W/2)*4;
+        assert_eq!(&out[center..center+4],&[60,140,200,255]);
+        assert!(out.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
+        assert!(native_invite(&atlas[..4]).is_none());
     }
     #[test]fn relocated_invite_preserves_rim_and_exact_destination_bounds(){
         let mut source=vec![0u8;DEC_W*DEC_H*4];

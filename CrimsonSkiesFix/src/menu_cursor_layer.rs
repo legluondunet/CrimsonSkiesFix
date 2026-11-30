@@ -22,27 +22,30 @@ fn paeth(a:u8,b:u8,c:u8)->u8{
     let (da,db,dc)=((p-a).abs(),(p-b).abs(),(p-c).abs());
     if da<=db&&da<=dc{a as u8}else if db<=dc{b as u8}else{c as u8}
 }
-fn unfilter(raw:&[u8])->Option<Vec<u8>>{
-    if raw.len()!=SIDE*(ROW+1){return None;}
-    let mut out=vec![0u8;PIXELS];
-    for y in 0..SIDE{
-        let filter=raw[y*(ROW+1)];
+fn unfilter_rgba(raw:&[u8],w:usize,h:usize)->Option<Vec<u8>>{
+    let row=w.checked_mul(4)?;
+    if raw.len()!=h.checked_mul(row.checked_add(1)?)?{return None;}
+    let mut out=vec![0u8;row.checked_mul(h)?];
+    for y in 0..h{
+        let filter=raw[y*(row+1)];
         if filter>4{return None;}
-        for x in 0..ROW{
-            let i=y*ROW+x;
+        for x in 0..row{
+            let i=y*row+x;
             let a=if x>=4{out[i-4]}else{0};
-            let b=if y>0{out[i-ROW]}else{0};
-            let c=if y>0&&x>=4{out[i-ROW-4]}else{0};
+            let b=if y>0{out[i-row]}else{0};
+            let c=if y>0&&x>=4{out[i-row-4]}else{0};
             let predictor=match filter{0=>0,1=>a,2=>b,3=>((u16::from(a)+u16::from(b))/2) as u8,_=>paeth(a,b,c)};
-            out[i]=raw[y*(ROW+1)+1+x].wrapping_add(predictor);
+            out[i]=raw[y*(row+1)+1+x].wrapping_add(predictor);
         }
     }
     Some(out)
 }
-// Fixed, bounded decoder for the two authenticated 8-bit, noninterlaced
-// RGBA cursor PNGs only. The enclosing ROF SHA-256 authenticates chunks.
-fn decode(p:&[u8])->Option<Vec<u8>>{
-    if p.len()>MAX_PNG||p.get(..8)?!=b"\x89PNG\r\n\x1a\n"{return None;}
+#[cfg(test)]
+fn unfilter(raw:&[u8])->Option<Vec<u8>>{unfilter_rgba(raw,SIDE,SIDE)}
+// Bounded decoder for authenticated 8-bit, noninterlaced RGBA assets.
+// Only exact expected dimensions are accepted.
+pub(crate) fn decode_rgba(p:&[u8],w:usize,h:usize,max_png:usize)->Option<Vec<u8>>{
+    if w==0||h==0||w>512||h>512||p.len()>max_png||p.get(..8)?!=b"\x89PNG\r\n\x1a\n"{return None;}
     let mut pos=8usize;let mut compressed=Vec::new();let mut header=false;let mut end=false;
     while pos<p.len(){
         let n=u32::from_be_bytes(p.get(pos..pos.checked_add(4)?)?.try_into().ok()?) as usize;
@@ -53,10 +56,10 @@ fn decode(p:&[u8])->Option<Vec<u8>>{
         if pos>p.len(){return None;}
         match kind{
             b"IHDR" if !header&&compressed.is_empty()=>{
-                if data!=[0,0,0,40,0,0,0,40,8,6,0,0,0]{return None;}
+                if data.len()!=13||data[..4]!=(w as u32).to_be_bytes()||data[4..8]!=(h as u32).to_be_bytes()||data[8..]!=[8,6,0,0,0]{return None;}
                 header=true;
             }
-            b"IDAT" if header=>{if compressed.len().checked_add(n)?>MAX_PNG{return None;}compressed.extend_from_slice(data);}
+            b"IDAT" if header=>{if compressed.len().checked_add(n)?>max_png{return None;}compressed.extend_from_slice(data);}
             b"IEND" if header&&n==0=>{end=true;break;}
             _ if header&&kind[0]&0x20!=0=>{}, // bounded ancillary chunk
             _=>return None,
@@ -65,8 +68,11 @@ fn decode(p:&[u8])->Option<Vec<u8>>{
     if !end||pos!=p.len()||compressed.is_empty(){return None;}
     let mut raw=Vec::new();
     flate2::read::ZlibDecoder::new(compressed.as_slice())
-        .take((SIDE*(ROW+1)+1) as u64).read_to_end(&mut raw).ok()?;
-    let rgba=unfilter(&raw)?;
+        .take((h*(w*4+1)+1) as u64).read_to_end(&mut raw).ok()?;
+    unfilter_rgba(&raw,w,h)
+}
+fn decode(p:&[u8])->Option<Vec<u8>>{
+    let rgba=decode_rgba(p,SIDE,SIDE,MAX_PNG)?;
     let opaque=rgba.chunks_exact(4).filter(|p|p[3]==255).count();
     let transparent=rgba.chunks_exact(4).filter(|p|p[3]==0).count();
     (opaque>=200&&transparent>=200).then_some(rgba)
