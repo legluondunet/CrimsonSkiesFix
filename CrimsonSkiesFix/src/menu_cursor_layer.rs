@@ -357,8 +357,9 @@ mod tests{
         frame.fill(0);assert!(match_sprite(&frame,&sprites).is_none());
         assert!(protected(&sprites[0],23,23));assert!(protected(&sprites[0],24,24));
         assert!(!protected(&sprites[0],26,26));assert!(!protected(&sprites[0],39,39));
-        let plaque=Rect{left:300,top:516,right:606,bottom:552};
-        assert!(overlaps(280,493,plaque));assert!(overlaps(450,530,plaque));
-        assert!(!overlaps(650,530,plaque));assert!(!overlaps(450,400,plaque));
+        use crate::menu_controls_panel::{INVITE_LEFT,INVITE_TOP,INVITE_RIGHT,INVITE_BOTTOM};
+        let plaque=Rect{left:INVITE_LEFT,top:INVITE_TOP,right:INVITE_RIGHT,bottom:INVITE_BOTTOM};
+        assert!(overlaps(110,240,plaque));assert!(overlaps(222,275,plaque));
+        assert!(!overlaps(450,534,plaque));assert!(!overlaps(222,300,plaque));
     }
 }

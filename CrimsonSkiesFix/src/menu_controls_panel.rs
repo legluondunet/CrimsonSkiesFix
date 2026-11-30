@@ -143,10 +143,12 @@ pub fn pad_event(buttons:u32,axis:bool,neutral:bool,eligible:bool)->bool{
 }
 // Match the exact painted button, not any underlying native widget.
 // GOS cursor coordinates are in the original 800x600 logical viewport.
-const INVITE_LEFT:i32=300;
-const INVITE_TOP:i32=516;
-const INVITE_RIGHT:i32=606;
-const INVITE_BOTTOM:i32=552;
+// Logical 800x600 coordinates: free band beneath the Controls title,
+// above the original control-type selector. Shared by art and hit testing.
+pub(crate) const INVITE_LEFT:i32=124;
+pub(crate) const INVITE_TOP:i32=260;
+pub(crate) const INVITE_RIGHT:i32=320;
+pub(crate) const INVITE_BOTTOM:i32=289;
 fn invite_label(lang:u8,detected:bool)->&'static str{
     match (lang,detected){
         (2,true)=>"MANETTE DÉTECTÉE",
@@ -325,12 +327,12 @@ const BRASS_DARK:u32=rgb(91,58,27);
 // the owner's normal Apply and hovered Reset screenshots.
 fn invite_lettering(hovered:bool)->[u32;3]{
     // Bottom-right shadow, upper-left highlight, front face.
-    if hovered{[rgb(68,31,9),rgb(255,215,133),rgb(240,162,61)]}
+    if hovered{[rgb(43,15,4),rgb(255,174,56),rgb(255,128,12)]}
     else{[rgb(65,42,14),rgb(255,244,190),rgb(249,221,141)]}
 }
-const INVITE_TEXT:Rect=Rect{left:312,top:520,right:594,bottom:548};
-const INVITE_TEXT_HEIGHT:i32=21;
-const INVITE_TEXT_WIDTH:i32=8;
+const INVITE_TEXT:Rect=Rect{left:132,top:262,right:312,bottom:287};
+const INVITE_TEXT_HEIGHT:i32=19;
+const INVITE_TEXT_WIDTH:i32=7;
 const INVITE_RELIEF:[(i32,i32);3]=[(1,1),(-1,-1),(0,0)];
 fn offset_rect(r:Rect,dx:i32,dy:i32)->Rect{rect(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy)}
 fn mix(a:u32,b:u32,t:u32,n:u32)->u32{
@@ -405,7 +407,7 @@ impl Painter{
         // text style. An explicit width also reduces platform-dependent
         // differences when Wine substitutes a local font.
         let face:Vec<u16>="Arial Narrow".encode_utf16().chain([0]).collect();
-        let font=CreateFontW(-INVITE_TEXT_HEIGHT,INVITE_TEXT_WIDTH,0,0,500,0,0,0,1,0,0,4,0,face.as_ptr());
+        let font=CreateFontW(-INVITE_TEXT_HEIGHT,INVITE_TEXT_WIDTH,0,0,if hovered{700}else{500},0,0,0,1,0,0,4,0,face.as_ptr());
         if font.is_null(){self.ok=false;return;}
         let old=SelectObject(self.dc,font);
         if old.is_null()||old as isize == -1{self.ok=false;}else{
@@ -780,12 +782,12 @@ mod tests{
                 r.top>INVITE_TOP&&r.bottom<INVITE_BOTTOM);
         }
         assert_eq!(invite_lettering(false)[2],rgb(249,221,141));
-        assert_eq!(invite_lettering(true)[2],rgb(240,162,61));
+        assert_eq!(invite_lettering(true)[2],rgb(255,128,12));
         for hovered in [false,true]{
             let [shadow,highlight,body]=invite_lettering(hovered);
             for shift in [0,8,16]{
                 assert!(((shadow>>shift)&255)<((body>>shift)&255));
-                assert!(((body>>shift)&255)<((highlight>>shift)&255));
+                assert!(((body>>shift)&255)<=((highlight>>shift)&255));
             }
         }
         for lang in [1,2,3]{for detected in [true,false]{
@@ -795,9 +797,11 @@ mod tests{
         }}
     }
     #[test]fn invite_hit_matches_visible_bounds(){
-        assert!(invite_hit(450,534));assert!(!invite_hit(450,510));
-        assert!(!invite_hit(299,534));assert!(!invite_hit(606,534));
-        assert!(!invite_hit(450,552));
+        assert!(invite_hit(222,275));assert!(invite_hit(124,260));
+        assert!(!invite_hit(123,275));assert!(!invite_hit(320,275));
+        assert!(!invite_hit(222,259));assert!(!invite_hit(222,289));
+        assert!(!invite_hit(222,300)); // native control-type selector
+        assert!(!invite_hit(450,534)); // former button position
     }
     #[test]fn page_exit_clears_captured_input_without_inventing_a_pad_edge(){
         let mut s=Input::default();

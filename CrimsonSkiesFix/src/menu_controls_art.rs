@@ -351,35 +351,61 @@ fn remove_invite_keycap(pixels:&mut [u8])->Option<()>{
     }
     Some(())
 }
+// Crop the sole original overlay component and resize its middle while
+// preserving the rim and rounded caps. Keep the authenticated pack intact.
+use crate::menu_controls_panel::{INVITE_LEFT,INVITE_TOP,INVITE_RIGHT,INVITE_BOTTOM};
+const BUTTON_W:usize=(INVITE_RIGHT-INVITE_LEFT) as usize;
+const BUTTON_H:usize=(INVITE_BOTTOM-INVITE_TOP) as usize;
+const SOURCE_X:usize=299;
+const SOURCE_Y:usize=336;
+const SOURCE_W:usize=309;
+const SOURCE_H:usize=40;
+fn sliced_axis(i:usize,dst:usize,src:usize,edge:usize)->usize{
+    if i<edge{i}
+    else if i>=dst-edge{src-(dst-i)}
+    else{edge+(i-edge)*(src-2*edge)/(dst-2*edge)}
+}
+fn relocate_invite(source:&[u8])->Option<Vec<u8>>{
+    if source.len()!=DEC_W*DEC_H*4{return None;}
+    let mut button=vec![0u8;BUTTON_W*BUTTON_H*4];
+    for y in 0..BUTTON_H{for x in 0..BUTTON_W{
+        let sx=SOURCE_X+sliced_axis(x,BUTTON_W,SOURCE_W,12);
+        let sy=SOURCE_Y+sliced_axis(y,BUTTON_H,SOURCE_H,5);
+        let src=(sy*DEC_W+sx)*4;
+        let dst=(y*BUTTON_W+x)*4;
+        button[dst..dst+4].copy_from_slice(&source[src..src+4]);
+    }}
+    Some(button)
+}
 fn decoration()->Option<&'static [u8]>{
     DECOR.get_or_init(||{
         let mut pixels=premultiplied_half(&unpack(pack()?,4)?)?;
         remove_invite_keycap(&mut pixels)?;
-        Some(pixels)
+        relocate_invite(&pixels)
     }).as_deref()
 }
 /// Coverage of the exact premultiplied button texture on the logical
 /// frame. The lettering is confined to the opaque interior.
 pub fn decoration_alpha(x:i32,y:i32)->u8{
-    if !(0..DEC_W as i32).contains(&x)||!(180..180+DEC_H as i32).contains(&y){return 0;}
-    decoration().map_or(0,|p|p[(((y-180) as usize)*DEC_W+x as usize)*4+3])
+    if !(INVITE_LEFT..INVITE_RIGHT).contains(&x)||!(INVITE_TOP..INVITE_BOTTOM).contains(&y){return 0;}
+    decoration().map_or(0,|p|p[(((y-INVITE_TOP) as usize)*BUTTON_W+(x-INVITE_LEFT) as usize)*4+3])
 }
 pub unsafe fn draw_native_decoration(dc:H)->bool{
     if dc.is_null(){return false;}
     let Some(pixels)=decoration()else{return false;};
     let mem=CreateCompatibleDC(dc);if mem.is_null(){return false;}
     let mut bits:H=ptr::null_mut();
-    let dib=CreateDIBSection(mem,&info_for(DEC_W,DEC_H),0,&mut bits,ptr::null_mut(),0);
+    let dib=CreateDIBSection(mem,&info_for(BUTTON_W,BUTTON_H),0,&mut bits,ptr::null_mut(),0);
     if dib.is_null()||bits.is_null(){if !dib.is_null(){DeleteObject(dib);}DeleteDC(mem);return false;}
     let old=SelectObject(mem,dib);
     if old.is_null()||old as isize == -1{DeleteObject(dib);DeleteDC(mem);return false;}
     ptr::copy_nonoverlapping(pixels.as_ptr(),bits.cast::<u8>(),pixels.len());
     // AC_SRC_OVER=0, flags=0, constant alpha=255, AC_SRC_ALPHA=1.
-    let ok=AlphaBlend(dc,0,180,800,420,mem,0,0,800,420,0x01ff0000)!=0;
+    let ok=AlphaBlend(dc,INVITE_LEFT,INVITE_TOP,BUTTON_W as i32,BUTTON_H as i32,mem,0,0,BUTTON_W as i32,BUTTON_H as i32,0x01ff0000)!=0;
     GdiFlush();
     SelectObject(mem,old);DeleteObject(dib);DeleteDC(mem);
     if ok&&!DECOR_LOG.swap(true,Ordering::AcqRel){
-        crate::log("MENU-CONTROLS-ART: single native-style gamepad button composed; original widgets retained");
+        crate::log("MENU-CONTROLS-ART: compact native-style gamepad button composed above control type; original widgets retained");
     }
     ok
 }
@@ -495,6 +521,26 @@ mod tests{
         assert_eq!(&out[4..8],&[0,0,0,0]);
         assert!(out.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
         assert!(premultiplied_half(&raw[..4]).is_none());
+    }
+    #[test]fn relocated_invite_preserves_rim_and_exact_destination_bounds(){
+        let mut source=vec![0u8;DEC_W*DEC_H*4];
+        for y in 0..SOURCE_H{for x in 0..SOURCE_W{
+            let i=((SOURCE_Y+y)*DEC_W+SOURCE_X+x)*4;
+            source[i..i+4].copy_from_slice(&[(x%256) as u8,y as u8,0,255]);
+        }}
+        let button=relocate_invite(&source).unwrap();
+        assert_eq!(button.len(),BUTTON_W*BUTTON_H*4);
+        for y in 0..BUTTON_H{for x in 0..BUTTON_W{
+            let i=(y*BUTTON_W+x)*4;
+            let sx=sliced_axis(x,BUTTON_W,SOURCE_W,12);
+            let sy=sliced_axis(y,BUTTON_H,SOURCE_H,5);
+            assert_eq!(&button[i..i+4],&[(sx%256) as u8,sy as u8,0,255]);
+            if x<12{assert_eq!(sx,x);}
+            if x>=BUTTON_W-12{assert_eq!(SOURCE_W-sx,BUTTON_W-x);}
+        }}
+        assert!(relocate_invite(&source[..4]).is_none());
+        assert_eq!(decoration_alpha(450,534),0);
+        assert_eq!(decoration_alpha(INVITE_RIGHT,INVITE_TOP),0);
     }
     #[test]fn invite_keycap_refill_is_bounded_and_preserves_premultiplication(){
         let mut pixels=vec![0;DEC_W*DEC_H*4];
