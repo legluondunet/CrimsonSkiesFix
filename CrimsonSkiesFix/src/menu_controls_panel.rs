@@ -334,7 +334,7 @@ fn invite_lettering(hovered:bool)->[u32;3]{
     if hovered{[rgb(36,12,4),rgb(255,222,141),rgb(255,128,12)]}
     else{[rgb(65,42,14),rgb(255,244,190),rgb(249,221,141)]}
 }
-const INVITE_TEXT:Rect=Rect{left:132,top:261,right:312,bottom:284};
+const INVITE_TEXT:Rect=Rect{left:132,top:262,right:312,bottom:283};
 const INVITE_TEXT_HEIGHT:i32=18;
 const INVITE_TEXT_WIDTH:i32=7;
 const INVITE_RELIEF:[(i32,i32);3]=[(1,1),(-1,-1),(0,0)];
