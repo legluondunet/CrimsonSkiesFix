@@ -1,6 +1,6 @@
 //! Modal static controls diagram, with active SDL3 controller artwork.
 //! Only the exact observed Controls Preferences page; original UI remains.
-use std::{ffi::c_void,ptr,sync::{Mutex,OnceLock,atomic::{AtomicU8,Ordering}},time::{Duration,Instant}};
+use std::{ffi::c_void,ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU8,Ordering}},time::{Duration,Instant}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
 const NONE:u8=0;
@@ -11,10 +11,16 @@ static FAMILY:AtomicU8=AtomicU8::new(0);
 // Low two bits are the first detected mapped pad family; high bits
 // are the mask of available families. Independent of pilot ownership.
 static INVENTORY:AtomicU8=AtomicU8::new(0);
+// Only the installed SDL3 backend publishes inventory; native flight input stays untouched.
+static INVENTORY_READY:AtomicBool=AtomicBool::new(false);
+static INVITE_HOVER:AtomicBool=AtomicBool::new(false);
 fn preferred_family(active:u8,inventory:u8)->u8{
     if active!=0{active}else{inventory&3}
 }
-fn display_family()->u8{preferred_family(FAMILY.load(Ordering::Acquire),INVENTORY.load(Ordering::Acquire))}
+fn detected_display_family()->u8{preferred_family(FAMILY.load(Ordering::Acquire),INVENTORY.load(Ordering::Acquire))}
+fn display_family()->u8{preview_family(detected_display_family())}
+fn preview_family(detected:u8)->u8{if detected==0{XBOX}else{detected}}
+fn no_gamepad()->bool{detected_display_family()==0}
 fn mixed_unselected()->bool{
     FAMILY.load(Ordering::Acquire)==0&&(INVENTORY.load(Ordering::Acquire)>>2).count_ones()>1
 }
@@ -22,6 +28,7 @@ pub fn detected_family(kind:i32,name:&str)->u8{family_for(kind,name)}
 pub fn update_inventory(first:u8,mask:u8){
     let state=(first&3)|((mask&15)<<2);
     let old=INVENTORY.swap(state,Ordering::AcqRel);
+    INVENTORY_READY.store(true,Ordering::Release);
     if state!=old&&crate::cfg().log_enabled{
         crate::log(&format!("MENU-CONTROLS-PANEL: detected families mask={mask:#x} preferred={first}; independent of active device"));
     }
@@ -79,6 +86,7 @@ pub fn device_removed(){
     if let Ok(mut s)=input().lock(){takeover(&mut s);}
 }
 pub fn reset_input(){
+    INVITE_HOVER.store(false,Ordering::Release);
     if let Ok(mut s)=input().lock(){close(&mut s,"focus-reset");*s=Input::default();}
 }
 fn context()->bool{page_active()&&crate::menu_gos_event::preferences_transaction_active()&&crate::menu_video_probe::legacy_ui_active()}
@@ -93,6 +101,7 @@ fn expire_preview(s:&mut Input,now:Instant){
     }
 }
 fn leave_controls(s:&mut Input){
+    INVITE_HOVER.store(false,Ordering::Release);
     close(s,"page-exit");
     s.mouse_block=false;
     s.keys.fill(false);
@@ -148,10 +157,12 @@ fn mouse_step(s:&mut Input,buttons:u32,moved:bool,open_click:bool)->bool{
     false
 }
 pub fn mouse_event(buttons:u32,moved:bool,x:i32,y:i32,left_edge:bool)->bool{
-    if !context(){return false;}
+    if !context()||!INVENTORY_READY.load(Ordering::Acquire){INVITE_HOVER.store(false,Ordering::Release);return false;}
     let Ok(mut s)=input().lock()else{return false;};
     expire_preview(&mut s,Instant::now());
-    let open_click=display_family()!=0&&LAST_PRESENT.load(Ordering::Acquire)==1&&left_edge&&invite_hit(x,y);
+    let hover=!s.open&&invite_hit(x,y);
+    INVITE_HOVER.store(hover,Ordering::Release);
+    let open_click=LAST_PRESENT.load(Ordering::Acquire)==1&&left_edge&&hover;
     mouse_step(&mut s,buttons,moved,open_click)
 }
 pub fn keyboard_capture()->bool{
@@ -295,7 +306,7 @@ fn mix(a:u32,b:u32,t:u32,n:u32)->u32{
     rgb(c(0),c(8),c(16))
 }
 pub fn eligible(view:Rect)->bool{
-    context()&&display_family()!=0&&view==rect(0,0,800,600)
+    context()&&INVENTORY_READY.load(Ordering::Acquire)&&view==rect(0,0,800,600)
 }
 unsafe fn foreground()->bool{
     let w=GetForegroundWindow();let mut pid=0;
@@ -583,11 +594,15 @@ pub unsafe fn draw(dc:H,view:Rect)->bool{
         }else{
             p.text(rect(321,523,364,543),b.north,14,true,1,if family==XBOX{GOLD}else{LIGHT});
         }
-        let label=tr("GAMEPAD CONTROLS","COMMANDES MANETTE","GAMEPAD-STEUERUNG");
-        if textured{
-            p.text(rect(370,524,596,546),label,15,true,1,DARK);
-            p.text(rect(370,523,596,545),label,15,true,1,rgb(255,235,174));
-        }else{p.text(rect(370,523,596,545),label,15,true,1,LIGHT);}
+        let absent=no_gamepad();
+        let label=if absent{tr("NO GAMEPAD CONNECTED","AUCUNE MANETTE CONNECTÉE","KEIN GAMEPAD ANGESCHLOSSEN")}
+            else{tr("GAMEPAD CONTROLS","COMMANDES MANETTE","GAMEPAD-STEUERUNG")};
+        let size=if absent{12}else{15};
+        // Match the native Apply/Reset orange lettering when hovered.
+        let hovered=INVITE_HOVER.load(Ordering::Acquire);
+        let color=if hovered{rgb(255,149,48)}else if textured{rgb(255,235,174)}else{LIGHT};
+        if textured{p.text(rect(370,524,596,546),label,size,true,1,DARK);}
+        p.text(rect(370,523,596,545),label,size,true,1,color);
     }
     let restored=RestoreDC(dc,saved)!=0;
     if p.ok&&restored{DRAW_KIND.store(if shown{2}else{1},Ordering::Release);true}else{fail_preview();false}
@@ -677,6 +692,9 @@ mod tests{
     }
     #[test]fn detected_family_without_pilot_owner(){
         assert_eq!(preferred_family(0,0),0);
+        assert_eq!(preview_family(0),XBOX);
+        assert_eq!(preview_family(PS),PS);
+        assert_eq!(preview_family(GENERIC),GENERIC);
         assert_eq!(preferred_family(0,PS|((1<<PS)<<2)),PS);
         assert_eq!(preferred_family(XBOX,PS|(((1<<PS)|(1<<XBOX))<<2)),XBOX);
     }
