@@ -333,8 +333,30 @@ fn premultiplied_half(raw:&[u8])->Option<Vec<u8>>{
     }}
     Some(dst)
 }
+// The frozen authenticated decoration includes an obsolete dark Y/Triangle
+// keycap. Refill only that patch from the same unlettered gold strip, with a
+// four-pixel feather. Keep the pack bytes, rim, alpha and modal art unchanged.
+fn remove_invite_keycap(pixels:&mut [u8])->Option<()>{
+    if pixels.len()!=DEC_W*DEC_H*4{return None;}
+    for y in 340usize..=368{
+        for x in 315usize..=371{
+            let dst=(y*DEC_W+x)*4;
+            let src=(y*DEC_W+x+90)*4;
+            let weight=4usize.min(x-315).min(371-x).min(y-340).min(368-y) as u16;
+            for c in 0..4{
+                pixels[dst+c]=((u16::from(pixels[dst+c])*(4-weight)
+                    +u16::from(pixels[src+c])*weight+2)/4) as u8;
+            }
+        }
+    }
+    Some(())
+}
 fn decoration()->Option<&'static [u8]>{
-    DECOR.get_or_init(||premultiplied_half(&unpack(pack()?,4)?)).as_deref()
+    DECOR.get_or_init(||{
+        let mut pixels=premultiplied_half(&unpack(pack()?,4)?)?;
+        remove_invite_keycap(&mut pixels)?;
+        Some(pixels)
+    }).as_deref()
 }
 pub unsafe fn draw_native_decoration(dc:H)->bool{
     if dc.is_null(){return false;}
@@ -467,6 +489,23 @@ mod tests{
         assert_eq!(&out[4..8],&[0,0,0,0]);
         assert!(out.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
         assert!(premultiplied_half(&raw[..4]).is_none());
+    }
+    #[test]fn invite_keycap_refill_is_bounded_and_preserves_premultiplication(){
+        let mut pixels=vec![0;DEC_W*DEC_H*4];
+        for y in 340..=368{for x in 405..=461{
+            let i=(y*DEC_W+x)*4;
+            pixels[i..i+4].copy_from_slice(&[50,100,150,255]);
+        }}
+        let before=pixels.clone();
+        assert_eq!(remove_invite_keycap(&mut pixels),Some(()));
+        let center=(354*DEC_W+343)*4;
+        assert_eq!(&pixels[center..center+4],&[50,100,150,255]);
+        for (i,(a,b)) in pixels.chunks_exact(4).zip(before.chunks_exact(4)).enumerate(){
+            let (x,y)=(i%DEC_W,i/DEC_W);
+            if !(316..371).contains(&x)||!(341..368).contains(&y){assert_eq!(a,b);}
+            assert!(a[..3].iter().all(|&c|c<=a[3]));
+        }
+        assert!(remove_invite_keycap(&mut pixels[..4]).is_none());
     }
     #[test]fn transparent_art_composes_to_an_opaque_frame(){
         let native=vec![100;NATIVE_BYTES];let mut art=vec![0;RAW];

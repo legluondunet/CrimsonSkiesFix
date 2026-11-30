@@ -35,9 +35,6 @@ fn detected_display_family()->u8{preferred_family(FAMILY.load(Ordering::Acquire)
 fn display_family()->u8{preview_family(detected_display_family())}
 fn preview_family(detected:u8)->u8{if detected==0{XBOX}else{detected}}
 fn no_gamepad()->bool{detected_display_family()==0}
-fn mixed_unselected()->bool{
-    FAMILY.load(Ordering::Acquire)==0&&(INVENTORY.load(Ordering::Acquire)>>2).count_ones()>1
-}
 pub fn detected_family(kind:i32,name:&str)->u8{family_for(kind,name)}
 pub fn update_inventory(first:u8,mask:u8){
     let state=(first&3)|((mask&15)<<2);
@@ -54,7 +51,6 @@ static RECEIPT_LANGUAGE:OnceLock<u8>=OnceLock::new();
 const GENERIC:u8=1;
 const XBOX:u8=2;
 const PS:u8=3;
-const OPEN_BUTTON:u32=1<<3;
 struct Input{
     open:bool,buttons:u32,axis:bool,pad_block:bool,mouse_block:bool,
     keys:[bool;256],present:Option<Instant>,
@@ -136,10 +132,8 @@ fn pad_step(s:&mut Input,buttons:u32,axis:bool,neutral:bool,eligible:bool)->bool
         if neutral{s.pad_block=false;}
         return true;
     }
-    if pressed==OPEN_BUTTON&&buttons==OPEN_BUTTON&&!axis{
-        open_panel(s,"active gamepad");
-        return true;
-    }
+    // Opening is exclusively through the native cursor click path.
+    // A mapped pad can use the same cursor and select action as any menu.
     false
 }
 pub fn pad_event(buttons:u32,axis:bool,neutral:bool,eligible:bool)->bool{
@@ -153,6 +147,16 @@ const INVITE_LEFT:i32=300;
 const INVITE_TOP:i32=516;
 const INVITE_RIGHT:i32=606;
 const INVITE_BOTTOM:i32=552;
+fn invite_label(lang:u8,detected:bool)->&'static str{
+    match (lang,detected){
+        (2,true)=>"MANETTE DÉTECTÉE",
+        (2,false)=>"MANETTE NON DÉTECTÉE",
+        (3,true)=>"GAMEPAD ERKANNT",
+        (3,false)=>"GAMEPAD NICHT ERKANNT",
+        (_,true)=>"GAMEPAD DETECTED",
+        (_,false)=>"GAMEPAD NOT DETECTED",
+    }
+}
 fn invite_hit(x:i32,y:i32)->bool{
     (INVITE_LEFT..INVITE_RIGHT).contains(&x)&&(INVITE_TOP..INVITE_BOTTOM).contains(&y)
 }
@@ -605,24 +609,13 @@ pub unsafe fn draw(dc:H,view:Rect)->bool{
         }
         let textured=crate::menu_controls_art::draw_native_decoration(dc);
         if !textured{p.plate(plaque);}
-        let b=labels(family);
-        if mixed_unselected(){
-            p.text(rect(321,523,341,543),"Y",13,true,1,GOLD);
-            p.line_color(&[(352,527),(346,539),(358,539),(352,527)],rgb(78,215,173),2);
-        }else if family==PS{
-            p.line_color(&[(342,526),(335,539),(349,539),(342,526)],rgb(78,215,173),2);
-        }else{
-            p.text(rect(321,523,364,543),b.north,14,true,1,if family==XBOX{GOLD}else{LIGHT});
-        }
-        let absent=no_gamepad();
-        let label=if absent{tr("NO GAMEPAD CONNECTED","AUCUNE MANETTE CONNECTÉE","KEIN GAMEPAD ANGESCHLOSSEN")}
-            else{tr("GAMEPAD CONTROLS","COMMANDES MANETTE","GAMEPAD-STEUERUNG")};
-        let size=if absent{12}else{15};
+        let label=invite_label(language(),!no_gamepad());
+        let size=15;
         // Match the native Apply/Reset orange lettering when hovered.
         let hovered=INVITE_HOVER.load(Ordering::Acquire);
         let color=if hovered{rgb(255,149,48)}else if textured{rgb(255,235,174)}else{LIGHT};
-        if textured{p.text(rect(370,524,596,546),label,size,true,1,DARK);}
-        p.text(rect(370,523,596,545),label,size,true,1,color);
+        if textured{p.text(rect(312,524,594,546),label,size,true,1,DARK);}
+        p.text(rect(312,523,594,545),label,size,true,1,color);
     }
     let restored=RestoreDC(dc,saved)!=0;
     if p.ok&&restored{DRAW_KIND.store(if shown{2}else{1},Ordering::Release);true}else{fail_preview();false}
@@ -676,10 +669,20 @@ mod tests{
         assert_eq!(edition_language("Edition=C_SKIES_DISC_001\n"),1);
         assert_eq!(edition_language("Edition=C_SKIES_FR_002\nEdition=C_SKIES_DE_001\n"),1);
     }
+    #[test]fn pad_buttons_cannot_open_without_cursor_click(){
+        let mut s=Input::default();
+        for button in [1,2,4,8,64]{
+            assert!(!pad_step(&mut s,button,false,false,true));assert!(!s.open);
+            assert!(!pad_step(&mut s,0,false,true,true));assert!(!s.open);
+        }
+    }
     #[test]fn modal_ignores_opening_release_and_consumes_next_press(){
         let mut s=Input::default();
-        assert!(pad_step(&mut s,8,false,false,true));assert!(s.open);
-        assert!(pad_step(&mut s,8,false,false,true));assert!(s.open);
+        // A/Cross is already held when its merged native mouse edge opens.
+        assert!(!pad_step(&mut s,1,false,false,true));
+        assert!(mouse_step(&mut s,0x80,false,true));assert!(s.open);
+        assert!(pad_step(&mut s,1,false,false,true));assert!(s.open);
+        assert!(mouse_step(&mut s,0,false,false));
         assert!(pad_step(&mut s,0,false,true,true));assert!(s.open);
         assert!(pad_step(&mut s,1,false,false,true));assert!(!s.open);
         assert!(pad_step(&mut s,1,false,false,true));assert!(!s.open);
@@ -688,17 +691,19 @@ mod tests{
     }
     #[test]fn modal_closes_on_analog_edge_or_page_exit(){
         let mut s=Input::default();
-        assert!(pad_step(&mut s,8,false,false,true));
+        assert!(mouse_step(&mut s,0x80,false,true));
+        assert!(mouse_step(&mut s,0,false,false));
         assert!(pad_step(&mut s,0,false,true,true));assert!(s.open);
         assert!(pad_step(&mut s,0,true,false,true));assert!(!s.open);
         assert!(pad_step(&mut s,0,false,true,true));
-        assert!(pad_step(&mut s,8,false,false,true));assert!(s.open);
+        assert!(mouse_step(&mut s,0x80,false,true));assert!(s.open);
         assert!(!pad_step(&mut s,8,false,false,false));assert!(!s.open);
     }
     #[test]fn takeover_consumes_first_gesture_until_neutral(){
         for button in [1,2,8,64]{
             let mut s=Input::default();
-            assert!(pad_step(&mut s,8,false,false,true));
+            assert!(mouse_step(&mut s,0x80,false,true));
+            assert!(mouse_step(&mut s,0,false,false));
             assert!(pad_step(&mut s,0,false,true,true));
             takeover(&mut s);assert!(!s.open);assert!(s.pad_block);
             assert!(pad_step(&mut s,button,false,false,true));assert!(!s.open);
@@ -727,6 +732,14 @@ mod tests{
         assert!(mouse_step(&mut s,0x80,false,false));assert!(!s.open);
         assert!(mouse_step(&mut s,0,false,false));
         assert!(!mouse_step(&mut s,0,false,false));
+    }
+    #[test]fn invite_labels_cover_all_supported_languages_and_states(){
+        assert_eq!(invite_label(1,true),"GAMEPAD DETECTED");
+        assert_eq!(invite_label(1,false),"GAMEPAD NOT DETECTED");
+        assert_eq!(invite_label(2,true),"MANETTE DÉTECTÉE");
+        assert_eq!(invite_label(2,false),"MANETTE NON DÉTECTÉE");
+        assert_eq!(invite_label(3,true),"GAMEPAD ERKANNT");
+        assert_eq!(invite_label(3,false),"GAMEPAD NICHT ERKANNT");
     }
     #[test]fn invite_hit_matches_visible_bounds(){
         assert!(invite_hit(450,534));assert!(!invite_hit(450,510));
