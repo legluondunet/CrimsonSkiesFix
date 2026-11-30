@@ -625,7 +625,7 @@ pub unsafe fn draw(dc:H,view:Rect)->bool{
             }
         }else if textured{p.text(rect(312,524,594,546),label,size,true,1,DARK);}
         p.text(rect(312,523,594,545),label,size,true,1,color);
-        if textured{if let Some(cursor)=cursor{cursor.finish(dc);}}
+        if textured{if let Some(cursor)=cursor{cursor.finish(dc,hovered);}}
     }
     let restored=RestoreDC(dc,saved)!=0;
     if p.ok&&restored{DRAW_KIND.store(if shown{2}else{1},Ordering::Release);true}else{fail_preview();false}

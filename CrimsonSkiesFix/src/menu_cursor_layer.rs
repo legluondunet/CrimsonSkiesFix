@@ -14,6 +14,7 @@ const MAX_PNG:usize=16384;
 static SPRITES:OnceLock<Option<[Vec<u8>;2]>>=OnceLock::new();
 static MATCH_LOG:AtomicBool=AtomicBool::new(false);
 static MISS_LOG:AtomicBool=AtomicBool::new(false);
+static ACTIVE_LOG:AtomicBool=AtomicBool::new(false);
 
 fn paeth(a:u8,b:u8,c:u8)->u8{
     let (a,b,c)=(i32::from(a),i32::from(b),i32::from(c));
@@ -150,7 +151,7 @@ fn overlaps(x:i32,y:i32,plaque:Rect)->bool{
 }
 pub struct CursorPatch{
     left:i32,top:i32,dx:usize,dy:usize,index:usize,
-    sprite:&'static [u8],before:Vec<u8>,
+    sprite:&'static [u8],active:&'static [u8],before:Vec<u8>,
 }
 pub unsafe fn prepare(dc:H,x:i32,y:i32,plaque:Rect)->Option<CursorPatch>{
     if dc.is_null()||!overlaps(x,y,plaque){return None;}
@@ -164,7 +165,7 @@ pub unsafe fn prepare(dc:H,x:i32,y:i32,plaque:Rect)->Option<CursorPatch>{
         }
         return None;
     };
-    Some(CursorPatch{left,top,dx,dy,index,sprite:&sprites[index],before})
+    Some(CursorPatch{left,top,dx,dy,index,sprite:&sprites[index],active:&sprites[1],before})
 }
 // Existing frame N = cursor over background. After the button draw,
 // P = button over N. Move the cursor in front of that same button:
@@ -200,6 +201,35 @@ fn recompose(before:&[u8],after:&mut [u8],sprite:&[u8],dx:usize,dy:usize,coverag
     }}
     changed
 }
+// Both original sprites have the exact same alpha plane in the inspected
+// retail archive. Verify this again at runtime before replacing any color.
+fn same_alpha(a:&[u8],b:&[u8])->bool{
+    a.len()==PIXELS&&b.len()==PIXELS&&
+        a.chunks_exact(4).zip(b.chunks_exact(4)).all(|(a,b)|a[3]==b[3])
+}
+// Recolor the existing composite by the premultiplied RGB difference.
+// This changes the entire visible cursor (also the part beyond the button),
+// without double-blending its edge or disturbing the background. The native
+// RGB565 readback is retained for texels whose original colors are identical.
+fn recolor(frame:&mut [u8],from:&[u8],to:&[u8],dx:usize,dy:usize)->bool{
+    if frame.len()!=CAP*CAP*4||dx>CAP-SIDE||dy>CAP-SIDE||!same_alpha(from,to){return false;}
+    let mut changed=false;
+    for y in 0..SIDE{for x in 0..SIDE{
+        let at=(y*SIDE+x)*4;
+        let s=i32::from(from[at+3]);
+        if s==0{continue;}
+        let out=((y+dy)*CAP+x+dx)*4;
+        for channel in 0..3{
+            let k=at+2-channel;
+            let delta=(i32::from(to[k])-i32::from(from[k]))*s;
+            let shift=if delta>=0{(delta+127)/255}else{(delta-127)/255};
+            let value=(i32::from(frame[out+channel])+shift).clamp(0,255) as u8;
+            changed|=value!=frame[out+channel];
+            frame[out+channel]=value;
+        }
+    }}
+    changed
+}
 impl CursorPatch{
     // The vector fallback has no authenticated alpha plane. Retain the
     // old conservative clip only for that exceptional path.
@@ -219,16 +249,25 @@ impl CursorPatch{
         }
         // Outer caller restores the saved clip.
     }
-    pub unsafe fn finish(self,dc:H){
+    pub unsafe fn finish(self,dc:H,hovered:bool){
         let Some(mut after)=capture(dc,self.left,self.top)else{return;};
         let changed=recompose(&self.before,&mut after,self.sprite,self.dx,self.dy,|x,y|
             crate::menu_controls_art::decoration_alpha(self.left+x as i32,self.top+y as i32));
-        if !changed{return;}
+        // GameOS does not know about the added button. Promote its passive
+        // cursor to the authentic active sprite only on the same hit region
+        // used for the hovered label. Leave native active cursors untouched.
+        let promoted=hovered&&self.index==0&&recolor(&mut after,self.sprite,self.active,self.dx,self.dy);
+        if !changed&&!promoted{return;}
         let result=StretchDIBits(dc,self.left,self.top,CAP as i32,CAP as i32,
             0,0,CAP as i32,CAP as i32,after.as_ptr().cast(),&info(),0,0x00cc0020);
-        if result>0&&crate::cfg().log_enabled&&!MATCH_LOG.swap(true,Ordering::AcqRel){
-            crate::log(&format!("MENU-CURSOR-LAYER: native cursor alpha recomposed over finished invite state={} delta=({},{})",
-                if self.index==0{"passive"}else{"active"},self.dx as i32-SEARCH,self.dy as i32-SEARCH));
+        if result>0&&crate::cfg().log_enabled{
+            if !MATCH_LOG.swap(true,Ordering::AcqRel){
+                crate::log(&format!("MENU-CURSOR-LAYER: native cursor alpha recomposed over finished invite state={} delta=({},{})",
+                    if self.index==0{"passive"}else{"active"},self.dx as i32-SEARCH,self.dy as i32-SEARCH));
+            }
+            if promoted&&!ACTIVE_LOG.swap(true,Ordering::AcqRel){
+                crate::log("MENU-CURSOR-LAYER: original active red cursor applied on gamepad button hover; identical alpha verified");
+            }
         }
     }
 }
@@ -280,6 +319,25 @@ mod tests{
         let at=(2*CAP+3)*4;
         assert_eq!(&after[at..at+4],&[100,140,190,180]);
         assert!(after.iter().enumerate().all(|(i,&v)| (at..at+3).contains(&i)||v==180));
+    }
+    #[test]fn active_color_delta_preserves_transparency_and_background(){
+        let mut a=vec![0u8;PIXELS];let mut b=a.clone();
+        a[..4].copy_from_slice(&[200,140,20,255]);
+        b[..4].copy_from_slice(&[220,20,10,255]);
+        a[4..8].copy_from_slice(&[200,140,20,128]);
+        b[4..8].copy_from_slice(&[220,20,10,128]);
+        b[8..12].copy_from_slice(&[255,0,0,0]);
+        let mut frame=vec![80;CAP*CAP*4];
+        let at=(2*CAP+3)*4;
+        frame[at..at+4].copy_from_slice(&[20,140,200,0]);
+        frame[at+4..at+8].copy_from_slice(&[50,110,140,0]);
+        assert!(same_alpha(&a,&b));
+        assert!(recolor(&mut frame,&a,&b,3,2));
+        assert_eq!(&frame[at..at+8],&[10,20,220,0,45,50,150,0]);
+        assert_eq!(&frame[at+8..at+12],&[80;4]);
+        let saved=frame.clone();b[3]=254;
+        assert!(!recolor(&mut frame,&a,&b,3,2));assert_eq!(frame,saved);
+        assert!(!recolor(&mut frame,&a,&a,3,2));assert_eq!(frame,saved);
     }
     #[test]fn matches_only_existing_sprite_and_preserves_shape(){
         let mut a=vec![0u8;PIXELS];
