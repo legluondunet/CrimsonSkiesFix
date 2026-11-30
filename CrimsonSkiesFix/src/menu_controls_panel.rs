@@ -320,6 +320,19 @@ const STEEL:u32=rgb(103,99,89);
 const SHINE:u32=rgb(172,159,131);
 const RED:u32=rgb(106,17,20);
 const BRASS_DARK:u32=rgb(91,58,27);
+// Native menu lettering has a raised warm-metal face, rather than a
+// uniform orange fill and a full dark outline. Colors approximated from
+// the owner's normal Apply and hovered Reset screenshots.
+fn invite_lettering(hovered:bool)->[u32;3]{
+    // Bottom-right shadow, upper-left highlight, front face.
+    if hovered{[rgb(68,31,9),rgb(255,215,133),rgb(240,162,61)]}
+    else{[rgb(65,42,14),rgb(255,244,190),rgb(249,221,141)]}
+}
+const INVITE_TEXT:Rect=Rect{left:312,top:520,right:594,bottom:548};
+const INVITE_TEXT_HEIGHT:i32=21;
+const INVITE_TEXT_WIDTH:i32=8;
+const INVITE_RELIEF:[(i32,i32);3]=[(1,1),(-1,-1),(0,0)];
+fn offset_rect(r:Rect,dx:i32,dy:i32)->Rect{rect(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy)}
 fn mix(a:u32,b:u32,t:u32,n:u32)->u32{
     let c=|shift:u32|(((a>>shift)&255)*(n-t)+((b>>shift)&255)*t)/n;
     rgb(c(0),c(8),c(16))
@@ -383,6 +396,26 @@ impl Painter{
             SetBkMode(self.dc,1);SetTextColor(self.dc,color);
             let text:Vec<u16>=s.encode_utf16().collect();let mut r=r;
             self.ok&=DrawTextW(self.dc,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|align)>0;
+            SelectObject(self.dc,old);
+        }
+        DeleteObject(font);
+    }
+    unsafe fn invite_text(&mut self,s:&str,hovered:bool){
+        // Isolate the taller condensed lettering from every other panel
+        // text style. An explicit width also reduces platform-dependent
+        // differences when Wine substitutes a local font.
+        let face:Vec<u16>="Arial Narrow".encode_utf16().chain([0]).collect();
+        let font=CreateFontW(-INVITE_TEXT_HEIGHT,INVITE_TEXT_WIDTH,0,0,500,0,0,0,1,0,0,4,0,face.as_ptr());
+        if font.is_null(){self.ok=false;return;}
+        let old=SelectObject(self.dc,font);
+        if old.is_null()||old as isize == -1{self.ok=false;}else{
+            SetBkMode(self.dc,1);
+            let text:Vec<u16>=s.encode_utf16().collect();
+            for ((dx,dy),color) in INVITE_RELIEF.into_iter().zip(invite_lettering(hovered)){
+                let mut r=offset_rect(INVITE_TEXT,dx,dy);
+                SetTextColor(self.dc,color);
+                self.ok&=DrawTextW(self.dc,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
+            }
             SelectObject(self.dc,old);
         }
         DeleteObject(font);
@@ -612,19 +645,8 @@ pub unsafe fn draw(dc:H,view:Rect)->bool{
             p.plate(plaque);
         }
         let label=invite_label(language(),!no_gamepad());
-        let size=15;
-        // Match the native Apply/Reset orange lettering when hovered.
         let hovered=INVITE_HOVER.load(Ordering::Acquire);
-        let color=if hovered{rgb(255,111,12)}else if textured{rgb(255,235,174)}else{LIGHT};
-        if hovered{
-            // A narrow warm-dark outline separates saturated orange
-            // lettering from the similarly colored brass background.
-            let outline=rgb(52,21,6);
-            for (dx,dy) in [(-1,0),(1,0),(0,-1),(0,1)]{
-                p.text(rect(312+dx,523+dy,594+dx,545+dy),label,size,true,1,outline);
-            }
-        }else if textured{p.text(rect(312,524,594,546),label,size,true,1,DARK);}
-        p.text(rect(312,523,594,545),label,size,true,1,color);
+        p.invite_text(label,hovered);
         if textured{if let Some(cursor)=cursor{cursor.finish(dc,hovered);}}
     }
     let restored=RestoreDC(dc,saved)!=0;
@@ -750,6 +772,27 @@ mod tests{
         assert_eq!(invite_label(2,false),"MANETTE NON DÉTECTÉE");
         assert_eq!(invite_label(3,true),"GAMEPAD ERKANNT");
         assert_eq!(invite_label(3,false),"GAMEPAD NICHT ERKANNT");
+    }
+    #[test]fn invite_relief_stays_inside_button_and_has_distinct_palette(){
+        for (dx,dy) in INVITE_RELIEF{
+            let r=offset_rect(INVITE_TEXT,dx,dy);
+            assert!(r.left>INVITE_LEFT&&r.right<INVITE_RIGHT&&
+                r.top>INVITE_TOP&&r.bottom<INVITE_BOTTOM);
+        }
+        assert_eq!(invite_lettering(false)[2],rgb(249,221,141));
+        assert_eq!(invite_lettering(true)[2],rgb(240,162,61));
+        for hovered in [false,true]{
+            let [shadow,highlight,body]=invite_lettering(hovered);
+            for shift in [0,8,16]{
+                assert!(((shadow>>shift)&255)<((body>>shift)&255));
+                assert!(((body>>shift)&255)<((highlight>>shift)&255));
+            }
+        }
+        for lang in [1,2,3]{for detected in [true,false]{
+            // Nominal average-width budget; actual GDI font metrics and
+            // rasterization are verified visually on Windows and Wine.
+            assert!((invite_label(lang,detected).chars().count() as i32)*INVITE_TEXT_WIDTH<INVITE_TEXT.right-INVITE_TEXT.left);
+        }}
     }
     #[test]fn invite_hit_matches_visible_bounds(){
         assert!(invite_hit(450,534));assert!(!invite_hit(450,510));
