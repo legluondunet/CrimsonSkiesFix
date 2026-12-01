@@ -147,10 +147,10 @@ pub fn pad_event(buttons:u32,axis:bool,neutral:bool,eligible:bool)->bool{
 // GOS cursor coordinates are in the original 800x600 logical viewport.
 // Logical 800x600 coordinates: free band beneath the Controls title,
 // above the original control-type selector. Shared by art and hit testing.
-pub(crate) const INVITE_LEFT:i32=124;
-pub(crate) const INVITE_TOP:i32=260;
-pub(crate) const INVITE_RIGHT:i32=320;
-pub(crate) const INVITE_BOTTOM:i32=289;
+pub(crate) const INVITE_LEFT:i32=112;
+pub(crate) const INVITE_TOP:i32=257;
+pub(crate) const INVITE_RIGHT:i32=332;
+pub(crate) const INVITE_BOTTOM:i32=290;
 fn invite_label(lang:u8,detected:bool)->&'static str{
     match (lang,detected){
         (2,true)=>"MANETTE DÉTECTÉE",
@@ -362,10 +362,12 @@ fn invite_lettering(hovered:bool)->[u32;3]{
     if hovered{[rgb(36,12,4),rgb(255,222,141),rgb(255,128,12)]}
     else{[rgb(65,42,14),rgb(255,244,190),rgb(249,221,141)]}
 }
-const INVITE_TEXT:Rect=Rect{left:132,top:262,right:312,bottom:283};
-const INVITE_TEXT_HEIGHT:i32=18;
-const INVITE_TEXT_WIDTH:i32=7;
-const INVITE_INK_MARGIN:usize=9;
+// Leave the two pairs of corner rivets and the bevel outside the ink.
+const INVITE_TEXT:Rect=Rect{left:INVITE_LEFT+14,top:INVITE_TOP+2,right:INVITE_RIGHT-14,bottom:INVITE_BOTTOM-2};
+const INVITE_TEXT_HEIGHT:i32=22;
+const INVITE_TEXT_WIDTH:i32=8;
+const INVITE_FONT_WEIGHT:i32=700;
+const INVITE_INK_MARGIN:usize=6;
 const INVITE_MASK_W:usize=384;
 const INVITE_RELIEF:[(i32,i32);3]=[(1,1),(-1,-1),(0,0)];
 fn offset_rect(r:Rect,dx:i32,dy:i32)->Rect{rect(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy)}
@@ -589,7 +591,7 @@ impl Painter{
         // text style. An explicit width also reduces platform-dependent
         // differences when Wine substitutes a local font.
         let face:Vec<u16>="Arial Narrow".encode_utf16().chain([0]).collect();
-        let font=CreateFontW(-INVITE_TEXT_HEIGHT,INVITE_TEXT_WIDTH,0,0,500,0,0,0,1,0,0,4,0,face.as_ptr());
+        let font=CreateFontW(-INVITE_TEXT_HEIGHT,INVITE_TEXT_WIDTH,0,0,INVITE_FONT_WEIGHT,0,0,0,1,0,0,4,0,face.as_ptr());
         if font.is_null(){self.ok=false;return;}
         let old=SelectObject(self.dc,font);
         if old.is_null()||old as isize == -1{self.ok=false;}else{
@@ -602,8 +604,8 @@ impl Painter{
                 let inner=rect(INVITE_TEXT.left+margin,INVITE_TEXT.top,INVITE_TEXT.right-margin,INVITE_TEXT.bottom);
                 let mut painted=false;
                 'fit: for height in (13..=INVITE_TEXT_HEIGHT).rev(){
-                    for width in (2..=6).rev(){
-                        let alt=CreateFontW(-height,width,0,0,500,0,0,0,1,0,0,4,0,face.as_ptr());
+                    for width in (2..=INVITE_TEXT_WIDTH).rev(){
+                        let alt=CreateFontW(-height,width,0,0,INVITE_FONT_WEIGHT,0,0,0,1,0,0,4,0,face.as_ptr());
                         if alt.is_null(){continue;}
                         let previous=SelectObject(self.dc,alt);
                         if !previous.is_null()&&previous as isize != -1{
@@ -1005,7 +1007,7 @@ mod tests{
         }}
     }
     #[test]fn measured_invite_fit_centers_long_and_short_ink_with_safe_margins(){
-        let (sw,w,h)=(384,180,21);
+        let (sw,w,h)=(INVITE_MASK_W,(INVITE_TEXT.right-INVITE_TEXT.left) as usize,(INVITE_TEXT.bottom-INVITE_TEXT.top) as usize);
         for span in [1,60,180,240,350]{
             let mut source=vec![0u8;sw*h*4];
             for y in 4..15{for x in 7..7+span{
@@ -1083,11 +1085,13 @@ mod tests{
         leave_controls(&mut s);assert!(!s.invite_armed);
     }
     #[test]fn invite_hit_matches_visible_bounds(){
-        assert!(invite_hit(222,275));assert!(invite_hit(124,260));
-        assert!(!invite_hit(123,275));assert!(!invite_hit(320,275));
-        assert!(!invite_hit(222,259));assert!(!invite_hit(222,289));
+        assert!(invite_hit(222,275));assert!(invite_hit(INVITE_LEFT,INVITE_TOP));
+        assert!(invite_hit(INVITE_RIGHT-1,INVITE_BOTTOM-1));
+        assert!(!invite_hit(INVITE_LEFT-1,275));assert!(!invite_hit(INVITE_RIGHT,275));
+        assert!(!invite_hit(222,INVITE_TOP-1));assert!(!invite_hit(222,INVITE_BOTTOM));
         assert!(!invite_hit(222,300)); // native control-type selector
         assert!(!invite_hit(450,534)); // former button position
+        assert_eq!((INVITE_RIGHT-INVITE_LEFT,INVITE_BOTTOM-INVITE_TOP),(220,33));
     }
     #[test]fn page_exit_clears_captured_input_without_inventing_a_pad_edge(){
         let mut s=Input::default();

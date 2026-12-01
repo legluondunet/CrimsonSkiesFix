@@ -382,7 +382,55 @@ const NATIVE_H:usize=42;
 // The Preferences Audio atlas has four 221x42 states. Use its normal
 // gold state (second row). The label is baked in, so reconstruct only
 // the central gold field from nearby unlettered gold in that same row.
-// Preserve both lateral lugs, the dark rim, and the lower metallic rail.
+// Use the original gold grain but reconstruct the wider rectangular
+// four-rivet chassis shown in the approved mockup. No retail art is bundled.
+// Rounded-rectangle containment in quarter-pixel coordinates. An inset
+// follows the same corner centers, so each nested bevel is concentric.
+fn plaque_inside(x:i32,y:i32,inset:i32)->bool{
+    let (w,h)=(BUTTON_W as i32*4,BUTTON_H as i32*4);
+    let r=8*4;
+    if x<inset||y<inset||x>=w-inset||y>=h-inset{return false;}
+    let dx=(r-x).max(x-(w-r)).max(0);
+    let dy=(r-y).max(y-(h-r)).max(0);
+    dx*dx+dy*dy<=(r-inset)*(r-inset)
+}
+fn plaque_sample(tile:&[u8],x:i32,y:i32)->[u8;4]{
+    if !plaque_inside(x,y,0){return [0;4];}
+    let (w,h)=(BUTTON_W as i32*4,BUTTON_H as i32*4);
+    let upper=y<h/2;
+    let grain=(((x/4)*73)^((y/4)*151))&7;
+    // The outer steel frame, silver worn edge, dark recess, gold lip.
+    let mut c=if !plaque_inside(x,y,4){[23,22,19]}
+        else if !plaque_inside(x,y,8){if upper{[125,122,109]}else{[63,60,54]}}
+        else if !plaque_inside(x,y,14){[30,27,22]}
+        else if !plaque_inside(x,y,20){if upper{[216,180,105]}else{[99,64,23]}}
+        else{
+            // Sample the recovered original gold texture, preserving its
+            // mottling. Avoid the curved native ends and lower silver rail.
+            let sx=24+(x as usize*173/w as usize).min(172);
+            let sy=7+((y-20).max(0) as usize*24/(h-40) as usize).min(23);
+            let i=(sy*NATIVE_W+sx)*4;
+            if tile[i+3]==255{[tile[i],tile[i+1],tile[i+2]]}
+            else{[176,135,64]}
+        };
+    // Small irregular wear in the frame, leaving the retail grain intact.
+    if !plaque_inside(x,y,20)&&plaque_inside(x,y,4){
+        for v in &mut c{*v=v.saturating_add(grain as u8);}
+    }
+    // Four raised steel rivets, with top-left specular highlight and
+    // lower-right shadow. All lie inside the shared hit/alpha rectangle.
+    for cx in [10*4,w-10*4]{for cy in [9*4,h-9*4]{
+        let dx=x-cx;let dy=y-cy;let dist=dx*dx+dy*dy;
+        if dist<=16*16{
+            c=if dist>13*13{[26,23,19]}
+                else if (dx+4)*(dx+4)+(dy+4)*(dy+4)<36{[232,226,209]}
+                else if dx+dy<0{[155,150,137]}
+                else if dx+dy<9{[105,103,96]}
+                else{[54,52,48]};
+        }
+    }}
+    [c[2],c[1],c[0],255]
+}
 fn native_invite(atlas:&[u8])->Option<Vec<u8>>{
     if atlas.len()!=NATIVE_W*NATIVE_H*4*4{return None;}
     let mut tile=atlas[NATIVE_W*NATIVE_H*4..NATIVE_W*NATIVE_H*8].to_vec();
@@ -406,11 +454,9 @@ fn native_invite(atlas:&[u8])->Option<Vec<u8>>{
     for y in 0..BUTTON_H{for x in 0..BUTTON_W{
         let mut sum=[0u32;4];
         for oy in [1,3]{for ox in [1,3]{
-            let sx=(4*x+ox)*NATIVE_W/(4*BUTTON_W);
-            let sy=(4*y+oy)*NATIVE_H/(4*BUTTON_H);
-            let i=(sy*NATIVE_W+sx)*4;
-            let alpha=u32::from(tile[i+3]);
-            for k in 0..3{sum[k]+=u32::from(tile[i+2-k])*alpha;}
+            let sample=plaque_sample(&tile,(4*x+ox) as i32,(4*y+oy) as i32);
+            let alpha=u32::from(sample[3]);
+            for k in 0..3{sum[k]+=u32::from(sample[k])*alpha;}
             sum[3]+=alpha;
         }}
         let j=(y*BUTTON_W+x)*4;
@@ -454,7 +500,7 @@ pub unsafe fn draw_native_decoration(dc:H)->bool{
     GdiFlush();
     SelectObject(mem,old);DeleteObject(dib);DeleteDC(mem);
     if ok&&!DECOR_LOG.swap(true,Ordering::AcqRel){
-        crate::log("MENU-CONTROLS-ART: compact native-style gamepad button composed above control type; original widgets retained");
+        crate::log("MENU-CONTROLS-ART: full-width gamepad plaque composed above control type; original widgets retained");
     }
     ok
 }
@@ -588,6 +634,12 @@ mod tests{
         assert_eq!(&out[..4],&[0;4]);
         let center=(BUTTON_H/2*BUTTON_W+BUTTON_W/2)*4;
         assert_eq!(&out[center..center+4],&[60,140,200,255]);
+        // Four rivets are distinct from the reconstructed gold field.
+        for x in [10,BUTTON_W-10]{for y in [9,BUTTON_H-9]{
+            let i=(y*BUTTON_W+x)*4;
+            assert_eq!(out[i+3],255);
+            assert_ne!(&out[i..i+3],&[60,140,200]);
+        }}
         assert!(out.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
         assert!(native_invite(&atlas[..4]).is_none());
     }
