@@ -72,9 +72,9 @@ jobs:
           if(!(Test-Path -LiteralPath $pack -PathType Leaf)){
             throw 'Approved controller artwork missing; refusing to compile a generic-fallback candidate'
           }
-          $expectedArtHash='f1b4d3eaeed3b30b08313738dc4bcb67bc92504fcd540b8e36535c87afefb73a'
+          $expectedArtHash='04d9d242b0bb6b0f4de14b39adb37e368deb24351649ede2745490830e154aba'
           $actualArtHash=(Get-FileHash -LiteralPath $pack -Algorithm SHA256).Hash.ToLowerInvariant()
-          if((Get-Item -LiteralPath $pack).Length -ne 1816814 -or $actualArtHash -ne $expectedArtHash){
+          if((Get-Item -LiteralPath $pack).Length -ne 1824417 -or $actualArtHash -ne $expectedArtHash){
             throw "Wrong controller art revision: $actualArtHash; expected $expectedArtHash"
           }
           python tools/append_controls_art.py --verify-pack $pack
@@ -221,7 +221,7 @@ jobs:
             "SDL3Source=https://github.com/libsdl-org/SDL/tree/release-3.4.18",
             "SDL3SHA256=$env:CRIMSONSKIESFIX_SDL3_SHA256",
             "ControlsArtMode=$env:CONTROLS_ART_MODE",
-            "ControlsArtSHA256=f1b4d3eaeed3b30b08313738dc4bcb67bc92504fcd540b8e36535c87afefb73a",
+            "ControlsArtSHA256=04d9d242b0bb6b0f4de14b39adb37e368deb24351649ede2745490830e154aba",
             (rustc -V),
             (cargo -V)) | Set-Content -Encoding utf8 'unified-dist/SOURCE-INFO.txt'
           python -c "from pathlib import Path; a=Path('unified-dist/CrimsonSkiesFix.exe').read_bytes(); n=Path('unified-dist/THIRD-PARTY-NOTICES.txt').read_bytes(); assert n and n in a, 'Packaged notices must match embedded bytes'"

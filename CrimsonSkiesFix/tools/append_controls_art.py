@@ -11,8 +11,8 @@ import struct
 import zlib
 from pathlib import Path
 
-SHA = "f1b4d3eaeed3b30b08313738dc4bcb67bc92504fcd540b8e36535c87afefb73a"
-SIZE = 1816814
+SHA = "04d9d242b0bb6b0f4de14b39adb37e368deb24351649ede2745490830e154aba"
+SIZE = 1824417
 MAGIC = b"CSFART14"
 END = b"CSFEND14"
 WIDTH, HEIGHT, COUNT = 1600, 840, 3
