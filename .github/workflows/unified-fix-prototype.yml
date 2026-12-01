@@ -69,16 +69,18 @@ jobs:
           python tools/test_append_controls_art.py
           if($LASTEXITCODE -ne 0){throw 'Controls art tooling tests failed'}
           $pack='assets/controls/controls-art.pack'
-          if(Test-Path $pack){
-            python tools/append_controls_art.py --verify-pack $pack
-            if($LASTEXITCODE -ne 0){throw 'Invalid checked-in controls art'}
-            "CRIMSONSKIESFIX_REQUIRE_CONTROLS_ART=1" | Add-Content -Encoding utf8 $env:GITHUB_ENV
-            "CONTROLS_ART_MODE=embedded" | Add-Content -Encoding utf8 $env:GITHUB_ENV
-          } else {
-            if("${{ github.event_name }}" -ne 'pull_request'){throw 'Controller artwork is required for non-PR builds'}
-            Write-Warning 'Missing checked-in artwork: migration-only PR artifact; do not distribute bare launcher'
-            "CONTROLS_ART_MODE=external-overlay-required" | Add-Content -Encoding utf8 $env:GITHUB_ENV
+          if(!(Test-Path -LiteralPath $pack -PathType Leaf)){
+            throw 'Approved controller artwork missing; refusing to compile a generic-fallback candidate'
           }
+          $expectedArtHash='f1b4d3eaeed3b30b08313738dc4bcb67bc92504fcd540b8e36535c87afefb73a'
+          $actualArtHash=(Get-FileHash -LiteralPath $pack -Algorithm SHA256).Hash.ToLowerInvariant()
+          if((Get-Item -LiteralPath $pack).Length -ne 1816814 -or $actualArtHash -ne $expectedArtHash){
+            throw "Wrong controller art revision: $actualArtHash; expected $expectedArtHash"
+          }
+          python tools/append_controls_art.py --verify-pack $pack
+          if($LASTEXITCODE -ne 0){throw 'Invalid checked-in controls art'}
+          "CRIMSONSKIESFIX_REQUIRE_CONTROLS_ART=1" | Add-Content -Encoding utf8 $env:GITHUB_ENV
+          "CONTROLS_ART_MODE=embedded" | Add-Content -Encoding utf8 $env:GITHUB_ENV
       - name: Record resolved dependency and compiler metadata
         shell: pwsh
         run: |
@@ -202,12 +204,9 @@ jobs:
           New-Item -ItemType Directory -Force 'unified-dist' | Out-Null
           $exe='unified-dist/CrimsonSkiesFix.exe'
           Copy-Item installer/target/i686-pc-windows-msvc/release/CrimsonSkiesFix.exe $exe
-          if($env:CONTROLS_ART_MODE -eq 'embedded'){
-            python tools/append_controls_art.py --verify-embedded $exe assets/controls/controls-art.pack
-            if($LASTEXITCODE -ne 0){throw 'Embedded controls art absent or invalid'}
-          } elseif($env:CONTROLS_ART_MODE -ne 'external-overlay-required'){
-            throw 'Missing controls art build state'
-          }
+          if($env:CONTROLS_ART_MODE -ne 'embedded'){throw 'Missing approved embedded controller artwork'}
+          python tools/append_controls_art.py --verify-embedded $exe assets/controls/controls-art.pack
+          if($LASTEXITCODE -ne 0){throw 'Embedded controls art absent or invalid'}
           Copy-Item installer/README-native-usde.md 'unified-dist/README-EXPERIMENTAL.md'
           Copy-Item $env:CRIMSONSKIESFIX_NOTICES_FILE 'unified-dist/THIRD-PARTY-NOTICES.txt'
           Copy-Item ../LICENSE 'unified-dist/LICENSE'
