@@ -2,7 +2,7 @@
 
 Approved Xbox 360 and Sony controller illustrations extracted from the project-generated concept art, with direct leader lines, compact button badges and no full-width action plaques. Actual game input mapping and localized text remain in Rust. The native invite decoration (third compressed image) is unchanged.
 
-Expected controls-art.pack: 1811519 bytes, SHA-256 73ffd122bc5f4edd00b10f8263844abea6496b2eadc24cc689c3bd3228424e51.
+Expected controls-art.pack: 1816814 bytes, SHA-256 f1b4d3eaeed3b30b08313738dc4bcb67bc92504fcd540b8e36535c87afefb73a.
 
 Import the matching asset archive into this directory. The reproducible inputs are `frame-2.png`, `frame-3.png`, `xbox-crop.png`, `sony-crop.png`, `native-decoration.zlib`, and `build_redesign.py`. Use Python 3, Pillow, numpy, OpenCV, and locally installed DejaVu Sans / DejaVu Sans Condensed Bold (font paths can be overridden with CSF_BOLD_FONT and CSF_CONDENSED_FONT). Exact compressed output can vary with dependency versions. No game assets or font files are redistributed. The original game's background and logo are sampled only in memory at runtime.
 
@@ -17,3 +17,5 @@ Shoulder polish: distinct lower textured shoulder controls are reconstructed ove
 Final face-button cleanup: use editable `controller-base-2.png` and `controller-base-3.png` as the unlettered, shoulder-separated source shells. `build_redesign.py` repairs affected face buttons from each shell's intact neighboring button, restores symbols and removes baked prototype marks. The two original concept crops remain archived inputs; the base PNGs are the current build inputs. Left badges and runtime text move inward by 22 logical pixels; runtime leaders keep a six-pixel text clearance. No labels are printed directly on the shoulders. Original invitation decoration stream unchanged.
 
 Sony shell refinement: repaired lower-left grip outline using the opposite grip as geometry reference, removed the SONY wordmark from the touchpad, redrew the L1/R1 shoulder cap contours. Updated editable controller-base-3.png. Xbox artwork and native invite compressed streams are byte-identical to 501309ae. All callout coordinates are unchanged.
+
+Sony analog-stick repair: use the approved corrected stick artwork in controller-base-3.png, with both circular housings fully included in the shell alpha mask. Remove the baked prototype leader by sampling adjacent ring sectors at the same radius. No callout coordinate changes; left-stick press and axis leaders remain dynamic and separate. Xbox and native invite streams remain byte-identical.
