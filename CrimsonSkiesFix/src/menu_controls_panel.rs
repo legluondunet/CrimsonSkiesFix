@@ -53,16 +53,16 @@ const XBOX:u8=2;
 const PS:u8=3;
 struct Input{
     open:bool,invite_armed:bool,buttons:u32,axis:bool,pad_block:bool,mouse_block:bool,
-    keys:[bool;256],present:Option<Instant>,
+    keys:[bool;256],present:Option<Instant>,presented:bool,
 }
 impl Default for Input{
-    fn default()->Self{Self{open:false,invite_armed:false,buttons:0,axis:false,pad_block:false,mouse_block:false,keys:[false;256],present:None}}
+    fn default()->Self{Self{open:false,invite_armed:false,buttons:0,axis:false,pad_block:false,mouse_block:false,keys:[false;256],present:None,presented:false}}
 }
 static INPUT:OnceLock<Mutex<Input>>=OnceLock::new();
 fn input()->&'static Mutex<Input>{INPUT.get_or_init(||Mutex::new(Input::default()))}
 fn close(s:&mut Input,reason:&str){
     if s.open{
-        s.open=false;s.present=None;
+        s.open=false;s.present=None;s.presented=false;
         crate::menu_controls_art::invalidate();
         if crate::cfg().log_enabled{crate::log(&format!("MENU-CONTROLS-PANEL: closed reason={reason}"));}
     }
@@ -111,7 +111,8 @@ pub fn device_removed(){
 // watchdog until we have focus again.
 fn suspend_input(s:&mut Input,eligible:bool){
     if s.open&&eligible{
-        *s=Input{open:true,mouse_block:true,pad_block:true,..Input::default()};
+        let presented=s.presented;
+        *s=Input{open:true,mouse_block:true,pad_block:true,presented,..Input::default()};
     }else{
         close(s,"focus-reset");
         *s=Input::default();
@@ -124,19 +125,26 @@ pub fn suspend_for_focus_loss(){
     if let Ok(mut s)=input().lock(){suspend_input(&mut s,eligible);}
 }
 fn resume_preview(s:&mut Input,now:Instant){
-    if s.open&&s.present.is_none(){s.present=Some(now);}
+    if s.open&&!s.presented&&s.present.is_none(){s.present=Some(now);}
 }
 pub fn resume_after_focus_gain(){
     if let Ok(mut s)=input().lock(){resume_preview(&mut s,Instant::now());}
 }
 fn context()->bool{page_active()&&crate::menu_gos_event::preferences_transaction_active()&&crate::menu_video_probe::legacy_ui_active()}
 fn open_panel(s:&mut Input,reason:&str){
-    s.open=true;s.pad_block=true;s.present=Some(Instant::now());
+    s.open=true;s.pad_block=true;s.presented=false;s.present=Some(Instant::now());
     crate::menu_controls_art::invalidate();
     if crate::cfg().log_enabled{crate::log(&format!("MENU-CONTROLS-PANEL: opened by {reason}"));}
 }
+// This deadline is an opening handshake, not a continuous heartbeat.
+// Once a real successful presentation has been confirmed, a stalled
+// message pump or capture overlay must not dismiss a visible diagram.
+// Explicit page/context changes and rendering failures still close it.
+fn confirm_preview(s:&mut Input){
+    if s.open{s.presented=true;s.present=None;}
+}
 fn expire_preview(s:&mut Input,now:Instant){
-    if s.open&&s.present.is_some_and(|t|now.saturating_duration_since(t)>Duration::from_secs(2)){
+    if s.open&&!s.presented&&s.present.is_some_and(|t|now.saturating_duration_since(t)>Duration::from_secs(2)){
         close(s,"presentation-timeout");
     }
 }
@@ -974,7 +982,7 @@ pub fn not_presented(){PENDING.store(0,Ordering::Release);DRAW_KIND.store(0,Orde
 pub fn note_presented(){
     let kind=PENDING.swap(0,Ordering::AcqRel);
     if kind==0{return;}
-    if kind==2{if let Ok(mut s)=input().lock(){if s.open{s.present=Some(Instant::now());}}}
+    if kind==2{if let Ok(mut s)=input().lock(){confirm_preview(&mut s);}}
     let old=LAST_PRESENT.swap(kind,Ordering::AcqRel);
     if kind==2&&old!=2&&crate::cfg().log_enabled{
         // Bound diagnostic volume; first successful full panel presentation.
@@ -1286,6 +1294,26 @@ mod tests{
         assert!(mouse_step(&mut s,0x80,false,false));assert!(!s.open);
         open_panel(&mut s,"test");
         suspend_input(&mut s,false);assert!(!s.open);
+    }
+    #[test]fn confirmed_preview_survives_render_stall_and_focus_roundtrip(){
+        let mut s=Input::default();
+        open_panel(&mut s,"test");
+        let t=s.present.unwrap();
+        confirm_preview(&mut s);
+        assert!(s.presented&&s.present.is_none());
+        expire_preview(&mut s,t+Duration::from_secs(60));assert!(s.open);
+        suspend_input(&mut s,true);
+        assert!(s.open&&s.presented&&s.present.is_none());
+        resume_preview(&mut s,t+Duration::from_secs(120));
+        expire_preview(&mut s,t+Duration::from_secs(180));
+        assert!(s.open&&s.present.is_none());
+        keyboard_step(&mut s,0x01,true);
+        assert!(!s.open&&!s.presented);
+        open_panel(&mut s,"test");
+        assert!(!s.presented&&s.present.is_some());
+        let next=s.present.unwrap();
+        expire_preview(&mut s,next+Duration::from_secs(3));
+        assert!(!s.open);
     }
     #[test]fn stale_modal_expires_even_without_active_gamepad(){
         let mut s=Input::default();

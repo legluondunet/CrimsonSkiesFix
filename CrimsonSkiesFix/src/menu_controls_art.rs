@@ -5,8 +5,8 @@
 use std::{collections::VecDeque,ffi::c_void,io::{Read,Seek,SeekFrom},ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU32,Ordering}}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
-const PACK_SHA:&str="39430b93f19ec0a3363992c4a7f8665e1c79d9c384e5764472754d66b8f54ada";
-const PACK_LEN:usize=1807240;
+const PACK_SHA:&str="76fff29c7658ad914177824de68330de27977748d7cb342527a5dff73d1a00f2";
+const PACK_LEN:usize=1806589;
 const W:usize=1600;
 const HGT:usize=1200;
 const ART_H:usize=840;
@@ -144,13 +144,14 @@ unsafe fn text_fit(dc:H,logical:Rect,t:&str,max:i32,center:bool,color:u32,bold:b
     }
     None // never silently truncate a label
 }
-// The art contains a fixed leader starting at x=214 logical pixels.
-// Extend it to six logical pixels after the widest measured text line,
-// never across text, even with localized strings or Wine font substitution.
+// The artwork contains only the diagonal left leader, beginning at
+// its elbow (x=230 logical pixels). Draw the whole horizontal leg in
+// one operation from six logical pixels after the longest text line.
+// This avoids the visible joint in the middle of the horizontal leg.
 fn left_leader_bounds(width:i32)->Option<(i32,i32)>{
     if !(1..=254).contains(&width){return None;}
     let start=160+width+12;
-    (start<428).then_some((start,432))
+    (start<460).then_some((start,461))
 }
 unsafe fn extend_left_leader(dc:H,row:i32,width:i32)->bool{
     let Some((start,end))=left_leader_bounds(width)else{return width>0;};
@@ -212,16 +213,16 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
         ("RS",t("Yaw / Throttle","Lacet / gaz","Gieren / Gas"),None),
     ];
     for (i,(y,(head,action,menu))) in RIGHT_ROWS.into_iter().zip(right).enumerate(){
-        if !head.is_empty(){draw(rect(578,y+3,614,y+23),head,12,true,LIGHT,true);}
+        if !head.is_empty(){draw(rect(593,y+3,629,y+23),head,12,true,LIGHT,true);}
         if let Some(menu)=menu{
-            draw(rect(622,y-1,768,y+16),action,14,false,GOLD,true);
-            draw(rect(622,y+16,768,y+31),menu,12,false,LIGHT,false);
+            draw(rect(637,y-1,773,y+16),action,14,false,GOLD,true);
+            draw(rect(637,y+16,773,y+31),menu,12,false,LIGHT,false);
         }else if i==6{
-            draw(rect(622,y-1,768,y+16),action,14,false,GOLD,true);
-            draw(rect(622,y+16,768,y+31),t("Up: increase","Haut : augmenter","Oben: mehr"),12,false,LIGHT,false);
-            draw(rect(622,y+31,768,y+46),t("Down: decrease","Bas : réduire","Unten: weniger"),12,false,LIGHT,false);
+            draw(rect(637,y-1,773,y+16),action,14,false,GOLD,true);
+            draw(rect(637,y+16,773,y+31),t("Up: increase","Haut : augmenter","Oben: mehr"),12,false,LIGHT,false);
+            draw(rect(637,y+31,773,y+46),t("Down: decrease","Bas : réduire","Unten: weniger"),12,false,LIGHT,false);
         }else{
-            draw(rect(622,y+1,768,y+26),action,14,false,GOLD,true);
+            draw(rect(637,y+1,773,y+26),action,14,false,GOLD,true);
         }
     }
     draw(rect(215,392,585,414),t("ESC / ENTER / SPACE OR BUTTON TO RETURN","ÉCHAP / ENTRÉE / ESPACE OU BOUTON","ESC / ENTER / LEERTASTE ODER TASTE"),13,true,GOLD,true);
@@ -590,14 +591,14 @@ pub fn note_hd(view:Rect){
 mod tests{
     use super::*;
     #[test]fn left_leaders_follow_actual_text_width_without_overlap(){
-        assert_eq!(left_leader_bounds(100),Some((272,432)));
-        assert_eq!(left_leader_bounds(254),Some((426,432)));
+        assert_eq!(left_leader_bounds(100),Some((272,461)));
+        assert_eq!(left_leader_bounds(254),Some((426,461)));
         assert_eq!(left_leader_bounds(0),None);
         assert_eq!(left_leader_bounds(255),None);
         for width in 1..=254{
             let (start,end)=left_leader_bounds(width).unwrap();
             assert_eq!(start-(160+width),12);
-            assert!(start<428&&end>428);
+            assert!(start<460&&end==461);
         }
     }
     #[test]fn direct_callout_rows_leave_room_for_secondary_labels(){

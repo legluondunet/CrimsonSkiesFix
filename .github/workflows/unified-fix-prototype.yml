@@ -220,7 +220,7 @@ jobs:
             "SDL3Source=https://github.com/libsdl-org/SDL/tree/release-3.4.18",
             "SDL3SHA256=$env:CRIMSONSKIESFIX_SDL3_SHA256",
             "ControlsArtMode=$env:CONTROLS_ART_MODE",
-            "ControlsArtSHA256=39430b93f19ec0a3363992c4a7f8665e1c79d9c384e5764472754d66b8f54ada",
+            "ControlsArtSHA256=76fff29c7658ad914177824de68330de27977748d7cb342527a5dff73d1a00f2",
             (rustc -V),
             (cargo -V)) | Set-Content -Encoding utf8 'unified-dist/SOURCE-INFO.txt'
           python -c "from pathlib import Path; a=Path('unified-dist/CrimsonSkiesFix.exe').read_bytes(); n=Path('unified-dist/THIRD-PARTY-NOTICES.txt').read_bytes(); assert n and n in a, 'Packaged notices must match embedded bytes'"
