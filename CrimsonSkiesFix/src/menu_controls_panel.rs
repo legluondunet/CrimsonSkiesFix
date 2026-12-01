@@ -81,8 +81,18 @@ fn family_for(kind:i32,name:&str)->u8{
 pub fn device_selected(kind:i32,name:&str){
     let family=family_for(kind,name);
     FAMILY.store(family,Ordering::Release);
-    if let Ok(mut s)=input().lock(){takeover(&mut s);}
+    if let Ok(mut s)=input().lock(){select_controller(&mut s);}
     if crate::cfg().log_enabled{crate::log(&format!("MENU-CONTROLS-PANEL: active family={family} SDL type={kind}"));}
+}
+// Activity-based selection may be caused by a stick, not a button.
+// Keep the diagram open and refresh its artwork; pad_step consumes an
+// actual button edge from the new controller in the same polling pass.
+fn select_controller(s:&mut Input){
+    s.buttons=0;s.axis=false;
+    if s.open{
+        s.pad_block=true;
+        crate::menu_controls_art::invalidate();
+    }
 }
 fn takeover(s:&mut Input){
     // Selection happens before the new controller's first sample. Carry
@@ -123,11 +133,10 @@ fn leave_controls(s:&mut Input){
 }
 fn pad_step(s:&mut Input,buttons:u32,axis:bool,neutral:bool,eligible:bool)->bool{
     let pressed=buttons&!s.buttons;
-    let moved=axis&&!s.axis;
     s.buttons=buttons;s.axis=axis;
     if !eligible{leave_controls(s);return false;}
     if s.open{
-        if pressed!=0||moved{close(s,if pressed!=0{"gamepad-button"}else{"gamepad-axis"});s.pad_block=true;}
+        if pressed!=0{close(s,"gamepad-button");s.pad_block=true;}
         return true;
     }
     if s.pad_block{
@@ -164,7 +173,7 @@ fn invite_label(lang:u8,detected:bool)->&'static str{
 fn invite_hit(x:i32,y:i32)->bool{
     (INVITE_LEFT..INVITE_RIGHT).contains(&x)&&(INVITE_TOP..INVITE_BOTTOM).contains(&y)
 }
-fn mouse_step(s:&mut Input,buttons:u32,moved:bool,open_click:bool)->bool{
+fn mouse_step(s:&mut Input,buttons:u32,_moved:bool,open_click:bool)->bool{
     // Consume the opening click and its release before accepting another
     // dismissal, including movement while the opening button is held.
     if s.mouse_block{
@@ -172,7 +181,7 @@ fn mouse_step(s:&mut Input,buttons:u32,moved:bool,open_click:bool)->bool{
         return true;
     }
     if s.open{
-        if buttons!=0||moved{close(s,if buttons!=0{"mouse-button"}else{"mouse-motion"});s.mouse_block=buttons!=0;}
+        if buttons!=0{close(s,"mouse-button");s.mouse_block=true;}
         return true;
     }
     if open_click&&buttons==0x80{
@@ -933,15 +942,40 @@ mod tests{
         assert!(pad_step(&mut s,0,false,true,true));assert!(!s.open);
         assert!(!pad_step(&mut s,1,false,false,true));
     }
-    #[test]fn modal_closes_on_analog_edge_or_page_exit(){
+    #[test]fn modal_ignores_analog_motion_but_closes_on_button_or_page_exit(){
         let mut s=Input::default();
         assert!(mouse_step(&mut s,0x80,false,true));
         assert!(mouse_step(&mut s,0,false,false));
         assert!(pad_step(&mut s,0,false,true,true));assert!(s.open);
-        assert!(pad_step(&mut s,0,true,false,true));assert!(!s.open);
+        assert!(pad_step(&mut s,0,true,false,true));assert!(s.open);
+        assert!(pad_step(&mut s,0,false,true,true));assert!(s.open);
+        assert!(pad_step(&mut s,8,true,false,true));assert!(!s.open);
         assert!(pad_step(&mut s,0,false,true,true));
         assert!(mouse_step(&mut s,0x80,false,true));assert!(s.open);
         assert!(!pad_step(&mut s,8,false,false,false));assert!(!s.open);
+    }
+    #[test]fn controller_selected_by_stick_does_not_dismiss_diagram(){
+        let mut s=Input::default();
+        assert!(mouse_step(&mut s,0x80,false,true));
+        assert!(mouse_step(&mut s,0,false,false));
+        select_controller(&mut s);
+        assert!(s.open&&s.pad_block);
+        assert!(pad_step(&mut s,0,true,false,true));assert!(s.open);
+        assert!(pad_step(&mut s,0,false,true,true));assert!(s.open);
+        assert!(pad_step(&mut s,1,false,false,true));assert!(!s.open);
+        assert!(pad_step(&mut s,1,false,false,true));
+        assert!(pad_step(&mut s,0,false,true,true));
+        assert!(!pad_step(&mut s,1,false,false,true));
+    }
+    #[test]fn first_button_on_new_controller_dismisses_and_is_consumed(){
+        let mut s=Input::default();
+        assert!(mouse_step(&mut s,0x80,false,true));
+        assert!(mouse_step(&mut s,0,false,false));
+        select_controller(&mut s);
+        assert!(pad_step(&mut s,8,false,false,true));assert!(!s.open);
+        assert!(pad_step(&mut s,8,false,false,true));
+        assert!(pad_step(&mut s,0,false,true,true));
+        assert!(!pad_step(&mut s,8,false,false,true));
     }
     #[test]fn takeover_consumes_first_gesture_until_neutral(){
         for button in [1,2,8,64]{
@@ -973,7 +1007,9 @@ mod tests{
         assert!(mouse_step(&mut s,0x80,false,true));assert!(s.open);
         assert!(mouse_step(&mut s,0x80,true,false));assert!(s.open);
         assert!(mouse_step(&mut s,0,true,false));assert!(s.open);
-        assert!(mouse_step(&mut s,0x80,false,false));assert!(!s.open);
+        // Motion after the opening release must also be ignored.
+        for _ in 0..4{assert!(mouse_step(&mut s,0,true,false));assert!(s.open);}
+        assert!(mouse_step(&mut s,0x80,true,false));assert!(!s.open);
         assert!(mouse_step(&mut s,0,false,false));
         assert!(!mouse_step(&mut s,0,false,false));
     }
