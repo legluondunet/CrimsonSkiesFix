@@ -640,12 +640,13 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
             log(&format!("MENU-GOS-UI: data_registered={data} control_registered={control}"));
         }
     });
-    // Separate exact GOS page/localization hooks: diagnostic only.
-    // Capture which original script resources are requested while
-    // Video Preferences is active; no strings or UI state modified.
+    // GOS page/localization hooks now provide functional Controls-page
+    // identity and language for the SDL3 panel. Install even with Log=0.
+    // Only the optional diagnostic messages inside the hooks are gated.
+    // Original calls, strings and return values remain unchanged.
     static GOS_UI_PAGES_ONCE:Once=Once::new();
     GOS_UI_PAGES_ONCE.call_once(||{
-        if cfg().experimental_windowed_adapter && cfg().log_enabled {
+        if cfg().experimental_windowed_adapter {
             log("WINDOWED-DIAG: menu_ui_pages hook install begin");
             let (pages,localize)=unsafe{menu_ui_pages::install()};
             log(&format!("MENU-GOS-PAGE: page_registered={pages} localize_registered={localize}"));
