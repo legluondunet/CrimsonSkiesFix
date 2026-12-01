@@ -441,8 +441,28 @@ fn decoration()->Option<&'static [u8]>{
         relocate_invite(&pixels)
     }).as_deref()
 }
+// Conservative gold-field bounds measured on the 220x33 native tile.
+// In particular, row 24 begins the original bottom rail. Do not use
+// the overall decoration alpha as a text mask: the steel is opaque too.
+pub(crate) const GOLD_LEFT:i32=24;
+pub(crate) const GOLD_RIGHT:i32=196;
+pub(crate) const GOLD_TOP:i32=7;
+pub(crate) const GOLD_BOTTOM:i32=24;
+fn gold_texel(pixel:&[u8])->bool{
+    pixel.len()==4&&pixel[3]==255&&
+        i32::from(pixel[2])-i32::from(pixel[0])>=24&&
+        i32::from(pixel[1])-i32::from(pixel[0])>=12
+}
+pub(crate) fn lettering_gold(x:i32,y:i32)->bool{
+    let (x,y)=(x-INVITE_LEFT,y-INVITE_TOP);
+    if !(GOLD_LEFT..GOLD_RIGHT).contains(&x)||!(GOLD_TOP..GOLD_BOTTOM).contains(&y){return false;}
+    decoration().is_some_and(|p|{
+        let i=(y as usize*BUTTON_W+x as usize)*4;
+        gold_texel(&p[i..i+4])
+    })
+}
 /// Coverage of the exact premultiplied button texture on the logical
-/// frame. The lettering is confined to the opaque interior.
+/// frame. Includes both the gold and the metal chassis.
 pub fn decoration_alpha(x:i32,y:i32)->u8{
     if !(INVITE_LEFT..INVITE_RIGHT).contains(&x)||!(INVITE_TOP..INVITE_BOTTOM).contains(&y){return 0;}
     decoration().map_or(0,|p|p[(((y-INVITE_TOP) as usize)*BUTTON_W+(x-INVITE_LEFT) as usize)*4+3])
@@ -601,6 +621,17 @@ mod tests{
         assert_eq!(native_invite_row(BUTTON_H-1),NATIVE_H-1);
         assert!(out.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
         assert!(native_invite(&atlas[..4]).is_none());
+    }
+    #[test]fn lettering_rejects_metal_and_transparent_texels(){
+        assert!(gold_texel(&[75,137,168,255]));
+        assert!(!gold_texel(&[154,161,159,255]));
+        assert!(!gold_texel(&[40,50,53,255]));
+        assert!(!gold_texel(&[75,137,168,128]));
+        assert!(!gold_texel(&[0;4]));
+        assert!(!lettering_gold(INVITE_LEFT+100,INVITE_TOP+24));
+        assert!(!lettering_gold(INVITE_LEFT+100,INVITE_TOP+6));
+        assert!(!lettering_gold(INVITE_LEFT+4,INVITE_TOP+15));
+        assert!(!lettering_gold(INVITE_RIGHT-4,INVITE_TOP+15));
     }
     #[test]fn native_side_tabs_keep_exact_size_color_and_alpha(){
         let mut atlas=vec![0u8;NATIVE_W*NATIVE_H*16];

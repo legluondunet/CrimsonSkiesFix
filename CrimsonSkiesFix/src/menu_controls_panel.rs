@@ -320,6 +320,9 @@ extern "system"{
     fn SetBkMode(dc:H,mode:i32)->i32;
     fn SetTextColor(dc:H,color:u32)->u32;
     fn SetTextCharacterExtra(dc:H,extra:i32)->i32;
+    fn SaveDC(dc:H)->i32;
+    fn RestoreDC(dc:H,saved:i32)->i32;
+    fn IntersectClipRect(dc:H,left:i32,top:i32,right:i32,bottom:i32)->i32;
     fn GetTextExtentPoint32W(dc:H,text:*const u16,count:i32,size:*mut Point)->i32;
     fn CreateFontW(height:i32,width:i32,escapement:i32,orientation:i32,weight:i32,
         italic:u32,underline:u32,strikeout:u32,charset:u32,out_precision:u32,
@@ -376,7 +379,7 @@ const INVITE_TEXT:Rect=Rect{left:INVITE_LEFT+14,top:INVITE_TOP+2,right:INVITE_RI
 const INVITE_TEXT_HEIGHT:i32=22;
 const INVITE_TEXT_WIDTH:i32=8;
 const INVITE_FONT_WEIGHT:i32=700;
-const INVITE_INK_MARGIN:usize=6;
+const INVITE_INK_MARGIN:usize=12;
 const INVITE_MASK_W:usize=384;
 const INVITE_RELIEF:[(i32,i32);3]=[(1,1),(-1,-1),(0,0)];
 fn offset_rect(r:Rect,dx:i32,dy:i32)->Rect{rect(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy)}
@@ -442,6 +445,53 @@ fn fit_invite_mask(source:&[u8],sw:usize,w:usize,h:usize)->Option<Vec<u8>>{
         out[i..i+3].fill(v);
     }}
     Some(out)
+}
+// Fit actual vertical ink into the gold field, leaving one upper row
+// and two lower rows for relief. Preserve height when it already fits.
+fn fit_invite_height(pixels:&mut [u8],w:usize,h:usize)->bool{
+    if w==0||h==0||w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(pixels.len()){return false;}
+    let row=w*4;
+    let mut first=h;let mut last=0;
+    for (y,r) in pixels.chunks_exact(row).enumerate(){
+        if r.chunks_exact(4).any(|p|p[0]!=0||p[1]!=0||p[2]!=0){
+            first=first.min(y);last=y+1;
+        }
+    }
+    if first>=last{return false;}
+    use crate::menu_controls_art::{GOLD_TOP,GOLD_BOTTOM};
+    let lo=(INVITE_TOP+GOLD_TOP+1-INVITE_TEXT.top) as usize;
+    let hi=(INVITE_TOP+GOLD_BOTTOM-2-INVITE_TEXT.top) as usize;
+    if lo>=hi||hi>h{return false;}
+    let span=last-first;
+    let fitted=span.min(hi-lo);
+    let offset=lo+(hi-lo-fitted)/2;
+    let source=pixels.to_vec();
+    pixels.fill(0);
+    for y in 0..fitted{for x in 0..row{
+        let a=y*span;let b=(y+1)*span;
+        let mut sum=0u32;
+        for sy in a/fitted..=(b-1)/fitted{
+            let weight=b.min((sy+1)*fitted)-a.max(sy*fitted);
+            sum+=u32::from(source[(first+sy)*row+x])*weight as u32;
+        }
+        pixels[(offset+y)*row+x]=((sum+span as u32/2)/span as u32) as u8;
+    }}
+    true
+}
+fn invite_gold_rect()->Rect{
+    use crate::menu_controls_art::{GOLD_LEFT,GOLD_RIGHT,GOLD_TOP,GOLD_BOTTOM};
+    rect(INVITE_LEFT+GOLD_LEFT,INVITE_TOP+GOLD_TOP,INVITE_LEFT+GOLD_RIGHT,INVITE_TOP+GOLD_BOTTOM)
+}
+// Clip the entire premultiplied layer, including the face, so no
+// shadow, highlight or patina can ever alter the original metal.
+fn clip_invite_layer(pixels:&mut [u8],w:usize,h:usize,mut allowed:impl FnMut(i32,i32)->bool)->bool{
+    if w==0||h==0||w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(pixels.len()){return false;}
+    let mut visible=false;
+    for (i,p) in pixels.chunks_exact_mut(4).enumerate(){
+        if !allowed(INVITE_TEXT.left+(i%w) as i32,INVITE_TEXT.top+(i/w) as i32){p.fill(0);}
+        visible|=p[3]!=0;
+    }
+    visible
 }
 // Counteract the darkening of thin strokes after horizontal area filtering.
 // Preserve transparent and opaque endpoints; increase mid-coverage only.
@@ -513,7 +563,9 @@ unsafe fn draw_invite_face(dc:H,font:H,text:&[u16],state:InviteState)->bool{
                 if drawn&&flushed{
                     let source=std::slice::from_raw_parts_mut(bits.cast::<u8>(),(sw*h*4) as usize);
                     if let Some(mut pixels)=fit_invite_mask(source,sw as usize,w as usize,h as usize){
-                        if shade_invite_mask(&mut pixels,w as usize,h as usize,state){
+                        if fit_invite_height(&mut pixels,w as usize,h as usize)&&
+                            shade_invite_mask(&mut pixels,w as usize,h as usize,state)&&
+                            clip_invite_layer(&mut pixels,w as usize,h as usize,crate::menu_controls_art::lettering_gold){
                             *cache=Some((text.to_vec(),state,pixels));
                         }
                     }
@@ -609,10 +661,16 @@ impl Painter{
             if !draw_invite_face(self.dc,font,&text,state){
                 let mut colors=invite_lettering(state!=InviteState::Normal);
                 if state==InviteState::Pressed{colors[2]=rgb(230,32,8);}
-                let margin=INVITE_INK_MARGIN as i32;
-                let inner=rect(INVITE_TEXT.left+margin,INVITE_TEXT.top,INVITE_TEXT.right-margin,INVITE_TEXT.bottom);
+                let gold=invite_gold_rect();
+                // GDI fallback is permitted only if every pixel of its
+                // clip rectangle is authenticated as opaque gold.
+                let safe=(gold.top..gold.bottom).all(|y|(gold.left..gold.right).all(|x|crate::menu_controls_art::lettering_gold(x,y)));
+                let saved=if safe{SaveDC(self.dc)}else{0};
+                let clipped=saved!=0&&IntersectClipRect(self.dc,gold.left,gold.top,gold.right,gold.bottom)>1;
+                let inner=rect(gold.left+2,gold.top+1,gold.right-2,gold.bottom-2);
                 let mut painted=false;
                 'fit: for height in (13..=INVITE_TEXT_HEIGHT).rev(){
+                    if !clipped{break;}
                     for width in (2..=INVITE_TEXT_WIDTH).rev(){
                         let alt=CreateFontW(-height,width,0,0,INVITE_FONT_WEIGHT,0,0,0,1,0,0,4,0,face.as_ptr());
                         if alt.is_null(){continue;}
@@ -620,7 +678,7 @@ impl Painter{
                         if !previous.is_null()&&previous as isize != -1{
                             let mut extent=Point{x:0,y:0};
                             if GetTextExtentPoint32W(self.dc,text.as_ptr(),text.len() as i32,&mut extent)!=0&&
-                                extent.x>0&&extent.x<=inner.right-inner.left-2{
+                                extent.x>0&&extent.x<=inner.right-inner.left-2&&extent.y<=inner.bottom-inner.top{
                                 painted=true;
                                 for ((dx,dy),color) in INVITE_RELIEF.into_iter().zip(colors){
                                     let mut r=offset_rect(inner,dx,dy);
@@ -634,6 +692,7 @@ impl Painter{
                         if painted{break 'fit;}
                     }
                 }
+                if saved!=0{RestoreDC(self.dc,saved);}
                 self.ok&=painted;
             }
             SelectObject(self.dc,old);
@@ -1067,6 +1126,39 @@ mod tests{
         assert!(fit_invite_mask(&[0;4],1,180,1).is_none());
         assert!(fit_invite_mask(&[255;4],1,180,1).is_none());
         assert!(fit_invite_mask(&[0;4],384,180,21).is_none());
+    }
+    #[test]fn invite_ink_and_relief_are_confined_to_gold_field(){
+        let w=(INVITE_TEXT.right-INVITE_TEXT.left) as usize;
+        let h=(INVITE_TEXT.bottom-INVITE_TEXT.top) as usize;
+        let gold=invite_gold_rect();
+        let allowed=|x:i32,y:i32|x>=gold.left&&x<gold.right&&y>=gold.top&&y<gold.bottom;
+        for state in [InviteState::Normal,InviteState::Hover,InviteState::Pressed]{
+            let mut pixels=vec![0u8;w*h*4];
+            for y in 1..h-1{for x in 12..w-12{
+                let i=(y*w+x)*4;
+                pixels[i..i+3].fill(255);
+            }}
+            assert!(fit_invite_height(&mut pixels,w,h));
+            for (i,p) in pixels.chunks_exact(4).enumerate(){
+                if p[0]!=0{
+                    let y=INVITE_TEXT.top+(i/w) as i32;
+                    assert!(y>=gold.top+1&&y<gold.bottom-2);
+                }
+            }
+            assert!(shade_invite_mask(&mut pixels,w,h,state));
+            assert!(clip_invite_layer(&mut pixels,w,h,allowed));
+            for (i,p) in pixels.chunks_exact(4).enumerate(){
+                if !allowed(INVITE_TEXT.left+(i%w) as i32,INVITE_TEXT.top+(i/w) as i32){
+                    assert_eq!(p,&[0;4]);
+                }
+                assert!(p[..3].iter().all(|&c|c<=p[3]));
+            }
+        }
+        let mut solid=vec![255u8;w*h*4];
+        assert!(clip_invite_layer(&mut solid,w,h,allowed));
+        assert_eq!(&solid[..4],&[0;4]);
+        assert!(!clip_invite_layer(&mut solid,w,h,|_,_|false));
+        assert!(solid.iter().all(|&v|v==0));
     }
     #[test]fn invite_face_coverage_keeps_edges_and_boosts_thin_strokes(){
         assert_eq!(face_coverage(0),0);
