@@ -5,8 +5,8 @@
 use std::{collections::VecDeque,ffi::c_void,io::{Read,Seek,SeekFrom},ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU32,Ordering}}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
-const PACK_SHA:&str="82bfbfa63a19b93f02ae744a670e7ed290c94609061790d53e7b45dbbf055a97";
-const PACK_LEN:usize=1806998;
+const PACK_SHA:&str="39430b93f19ec0a3363992c4a7f8665e1c79d9c384e5764472754d66b8f54ada";
+const PACK_LEN:usize=1807240;
 const W:usize=1600;
 const HGT:usize=1200;
 const ART_H:usize=840;
@@ -93,6 +93,9 @@ extern "system"{
     fn SetBkMode(dc:H,mode:i32)->i32;
     fn SetTextColor(dc:H,c:u32)->u32;
     fn GetTextExtentPoint32W(dc:H,t:*const u16,len:i32,size:*mut Size)->i32;
+    fn CreatePen(style:i32,width:i32,color:u32)->H;
+    fn MoveToEx(dc:H,x:i32,y:i32,previous:*mut c_void)->i32;
+    fn LineTo(dc:H,x:i32,y:i32)->i32;
     fn GdiFlush()->i32;
     fn SaveDC(dc:H)->i32;
     fn RestoreDC(dc:H,saved:i32)->i32;
@@ -114,15 +117,15 @@ const GOLD:u32=0x009de1ff;
 const LIGHT:u32=0x00c5e8ff;
 const SHADOW:u32=0x00080a11;
 fn tr<'a>(lang:u8,en:&'a str,fr:&'a str,de:&'a str)->&'a str{match lang{2=>fr,3=>de,_=>en}}
-unsafe fn text_fit(dc:H,logical:Rect,t:&str,max:i32,center:bool,color:u32,bold:bool)->bool{
+unsafe fn text_fit(dc:H,logical:Rect,t:&str,max:i32,center:bool,color:u32,bold:bool)->Option<i32>{
     let r=scaled(logical);
     let s:Vec<u16>=t.encode_utf16().collect();
     let face:Vec<u16>=if bold{"Arial Narrow"}else{"Arial"}.encode_utf16().chain([0]).collect();
     for px in (9..=max).rev(){
         let font=CreateFontW(-px*2,0,0,0,if bold{700}else{400},0,0,0,1,0,0,4,0,face.as_ptr());
-        if font.is_null(){return false;}
+        if font.is_null(){return None;}
         let old=SelectObject(dc,font);
-        if old.is_null()||old as isize == -1{DeleteObject(font);return false;}
+        if old.is_null()||old as isize == -1{DeleteObject(font);return None;}
         let mut size=Size{cx:0,cy:0};
         let fits=GetTextExtentPoint32W(dc,s.as_ptr(),s.len() as i32,&mut size)!=0
             &&size.cx<=r.right-r.left-4&&size.cy<=r.bottom-r.top;
@@ -137,9 +140,31 @@ unsafe fn text_fit(dc:H,logical:Rect,t:&str,max:i32,center:bool,color:u32,bold:b
             ok=a&&DrawTextW(dc,s.as_ptr(),s.len() as i32,&mut dst,flags)>0;
         }
         SelectObject(dc,old);DeleteObject(font);
-        if fits{return ok;}
+        if fits{return ok.then_some(size.cx);}
     }
-    false // never silently truncate a label
+    None // never silently truncate a label
+}
+// The art contains a fixed leader starting at x=214 logical pixels.
+// Extend it to six logical pixels after the widest measured text line,
+// never across text, even with localized strings or Wine font substitution.
+fn left_leader_bounds(width:i32)->Option<(i32,i32)>{
+    if !(1..=254).contains(&width){return None;}
+    let start=160+width+12;
+    (start<428).then_some((start,432))
+}
+unsafe fn extend_left_leader(dc:H,row:i32,width:i32)->bool{
+    let Some((start,end))=left_leader_bounds(width)else{return width>0;};
+    let y=(row+13)*2+ART_Y as i32;
+    let mut ok=true;
+    for (dy,weight,color) in [(2,6,0x00070f23),(0,4,0x003c7eae),(0,2,0x00a4e1fb)]{
+        let pen=CreatePen(0,weight,color);
+        if pen.is_null(){return false;}
+        let old=SelectObject(dc,pen);
+        if old.is_null()||old as isize == -1{DeleteObject(pen);return false;}
+        ok&=MoveToEx(dc,start,y+dy,ptr::null_mut())!=0&&LineTo(dc,end,y+dy)!=0;
+        SelectObject(dc,old);DeleteObject(pen);
+    }
+    ok
 }
 // Text stays separate from the artwork, so the exact same layout and
 // real SDL3 mapping are used in each supported language. The colored
@@ -150,7 +175,12 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let ps=family==3;
     let t=|e,f,d|tr(lang,e,f,d);
     let mut ok=true;
-    let mut draw=|r,s:&str,n,c,col,bold|{ok&=text_fit(dc,r,s,n,c,col,bold);};
+    let mut leaders_ok=true;
+    let mut draw=|r,s:&str,n,c,col,bold|{
+        let result=text_fit(dc,r,s,n,c,col,bold);
+        ok&=result.is_some();
+        result.unwrap_or(0)
+    };
     draw(rect(283,20,517,51),t("GAMEPAD CONTROLS","COMMANDES - MANETTE","GAMEPAD-STEUERUNG"),22,true,GOLD,true);
     let pause=if ps{"Options"}else{"Start"};
     draw(rect(336,71,392,91),pause,13,true,LIGHT,true);
@@ -163,12 +193,14 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let left=if ps{[lt,lb,dp,ls,l3]}else{[lt,lb,ls,l3,dp]};
     for (y,(head,action,menu)) in LEFT_ROWS.into_iter().zip(left){
         draw(rect(34,y+3,72,y+23),head,12,true,LIGHT,true);
-        if let Some(menu)=menu{
-            draw(rect(80,y-1,209,y+16),action,14,false,GOLD,true);
-            draw(rect(80,y+16,209,y+31),menu,12,false,LIGHT,false);
+        let width=if let Some(menu)=menu{
+            let action_width=draw(rect(80,y-1,209,y+16),action,14,false,GOLD,true);
+            let menu_width=draw(rect(80,y+16,209,y+31),menu,12,false,LIGHT,false);
+            action_width.max(menu_width)
         }else{
-            draw(rect(80,y+1,209,y+26),action,14,false,GOLD,true);
-        }
+            draw(rect(80,y+1,209,y+26),action,14,false,GOLD,true)
+        };
+        leaders_ok&=extend_left_leader(dc,y,width);
     }
     let right=[
         (if ps{"R2"}else{"RT"},t("Fire guns","Tir mitrailleuses","MG-Feuer"),None),
@@ -193,7 +225,7 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
         }
     }
     draw(rect(215,392,585,414),t("ESC / ENTER / SPACE OR BUTTON TO RETURN","ÉCHAP / ENTRÉE / ESPACE OU BOUTON","ESC / ENTER / LEERTASTE ODER TASTE"),13,true,GOLD,true);
-    ok
+    ok&&leaders_ok
 }
 // Read only the original 800x600 private scratch BEFORE drawing our
 // modal. The resulting frame stays in memory; no game pixels are written
@@ -557,6 +589,17 @@ pub fn note_hd(view:Rect){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn left_leaders_follow_actual_text_width_without_overlap(){
+        assert_eq!(left_leader_bounds(100),Some((272,432)));
+        assert_eq!(left_leader_bounds(254),Some((426,432)));
+        assert_eq!(left_leader_bounds(0),None);
+        assert_eq!(left_leader_bounds(255),None);
+        for width in 1..=254{
+            let (start,end)=left_leader_bounds(width).unwrap();
+            assert_eq!(start-(160+width),12);
+            assert!(start<428&&end>428);
+        }
+    }
     #[test]fn direct_callout_rows_leave_room_for_secondary_labels(){
         assert_eq!(LEFT_ROWS.len(),5);
         assert_eq!(RIGHT_ROWS.len(),7);
