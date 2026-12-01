@@ -5,8 +5,8 @@
 use std::{collections::VecDeque,ffi::c_void,io::{Read,Seek,SeekFrom},ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU32,Ordering}}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
-const PACK_SHA:&str="79e6ac7529f3234dd364d752ff5405915d6daf537f5114cc4c1751813a0e6044";
-const PACK_LEN:usize=2555973;
+const PACK_SHA:&str="82bfbfa63a19b93f02ae744a670e7ed290c94609061790d53e7b45dbbf055a97";
+const PACK_LEN:usize=1806998;
 const W:usize=1600;
 const HGT:usize=1200;
 const ART_H:usize=840;
@@ -141,6 +141,11 @@ unsafe fn text_fit(dc:H,logical:Rect,t:&str,max:i32,center:bool,color:u32,bold:b
     }
     false // never silently truncate a label
 }
+// Text stays separate from the artwork, so the exact same layout and
+// real SDL3 mapping are used in each supported language. The colored
+// face-button symbols are included in the transparent artwork, not fonts.
+const LEFT_ROWS:[i32;5]=[84,128,172,216,260];
+const RIGHT_ROWS:[i32;7]=[84,124,164,204,244,284,324];
 unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let ps=family==3;
     let t=|e,f,d|tr(lang,e,f,d);
@@ -148,33 +153,45 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let mut draw=|r,s:&str,n,c,col,bold|{ok&=text_fit(dc,r,s,n,c,col,bold);};
     draw(rect(283,20,517,51),t("GAMEPAD CONTROLS","COMMANDES - MANETTE","GAMEPAD-STEUERUNG"),22,true,GOLD,true);
     let pause=if ps{"Options"}else{"Start"};
-    draw(rect(337,70,463,93),&format!("{pause} : {}",t("Pause","Pause","Pause")),14,true,LIGHT,true);
-    let left_ps=[("L2",t("Fire rockets","Tir roquettes","Raketenfeuer")),("L1",t("Previous enemy","Ennemi précédent","Voriger Gegner")),("D-PAD",t("Menu cursor","Curseur menu","Menüzeiger")),("L STICK",t("Pitch / Roll","Tangage / roulis","Nicken / Rollen")),("L3",t("Cycle rockets","Changer roquettes","Raketen wechseln"))];
-    let left_xbox=[("LT",left_ps[0].1),("LB",left_ps[1].1),("LS",left_ps[3].1),("LS↓",left_ps[4].1),("D-PAD",left_ps[2].1)];
-    for (i,(head,action)) in (if ps{left_ps}else{left_xbox}).into_iter().enumerate(){
-        let y=76+i as i32*35;
-        draw(rect(38,y+5,83,y+25),head,13,true,LIGHT,true);
-        draw(rect(90,y+3,230,y+27),action,14,false,GOLD,true);
-    }
-    let right=[(if ps{"R2"}else{"RT"},t("Fire guns","Tir mitrailleuses","MG-Feuer")),
-        (if ps{"R1"}else{"RB"},t("Next enemy","Ennemi suivant","Nächster Gegner")),
-        ("Y",t("Target attacker","Cibler l'attaquant","Angreifer wählen")),
-        ("B",t("Nitro","Nitro","Nitro")),
-        ("A",t("Cycle guns","Changer d'arme","Waffen wechseln")),
-        ("X",t("Cycle views","Changer de vue","Ansicht wechseln"))];
-    for (i,(head,action)) in right.into_iter().enumerate(){
-        let y=76+i as i32*35;
-        if !ps||i<2{
-            let color=if i<2{LIGHT}else{[0x0044c9f3,0x00515ddd,0x006ebf63,0x00e0a669][i-2]};
-            draw(rect(572,y+5,617,y+25),head,14,true,color,true);
+    draw(rect(336,71,392,91),pause,13,true,LIGHT,true);
+    draw(rect(400,71,450,91),"Pause",14,false,GOLD,true);
+    let ls=(if ps{"L STICK"}else{"LS"},t("Pitch / Roll","Tangage / roulis","Nicken / Rollen"),Some(t("Menu: cursor","Menu : curseur","Menü: Zeiger")));
+    let l3=(if ps{"L3"}else{"LS↓"},t("Cycle rockets","Changer roquettes","Raketen wechseln"),None);
+    let dp=("D-PAD",t("Menu cursor","Curseur menu","Menüzeiger"),None);
+    let lt=(if ps{"L2"}else{"LT"},t("Fire rockets","Tir roquettes","Raketenfeuer"),None);
+    let lb=(if ps{"L1"}else{"LB"},t("Previous enemy","Ennemi précédent","Voriger Gegner"),None);
+    let left=if ps{[lt,lb,dp,ls,l3]}else{[lt,lb,ls,l3,dp]};
+    for (y,(head,action,menu)) in LEFT_ROWS.into_iter().zip(left){
+        draw(rect(34,y+3,72,y+23),head,12,true,LIGHT,true);
+        if let Some(menu)=menu{
+            draw(rect(80,y-1,209,y+16),action,14,false,GOLD,true);
+            draw(rect(80,y+16,209,y+31),menu,12,false,LIGHT,false);
+        }else{
+            draw(rect(80,y+1,209,y+26),action,14,false,GOLD,true);
         }
-        draw(rect(624,y+3,764,y+27),action,14,false,GOLD,true);
     }
-    draw(rect(271,319,529,334),t("RIGHT STICK: Yaw / Throttle","STICK DROIT : Lacet / gaz","RECHTER STICK: Gieren / Gas"),14,true,GOLD,true);
-    draw(rect(271,334,529,348),t("Up: increase / Down: decrease","Haut : augmenter / Bas : réduire","Oben: mehr / Unten: weniger"),12,true,LIGHT,false);
-    let (south,east)=if ps{(t("Cross","Croix","Kreuz"),t("Circle","Rond","Kreis"))}else{("A","B")};
-    draw(rect(216,353,765,369),&format!("{}: {} = {}   {} = {}",t("MENUS","MENUS","MENÜS"),south,t("Select","Valider","Auswählen"),east,t("Back","Retour","Zurück")),12,false,LIGHT,false);
-    draw(rect(216,371,765,387),&format!("{}: {} / {} / {} = {}",t("CINEMATICS","CINÉMATIQUES","ZWISCHENSEQUENZEN"),south,east,pause,t("Skip","Passer","Überspringen")),12,false,LIGHT,false);
+    let right=[
+        (if ps{"R2"}else{"RT"},t("Fire guns","Tir mitrailleuses","MG-Feuer"),None),
+        (if ps{"R1"}else{"RB"},t("Next enemy","Ennemi suivant","Nächster Gegner"),None),
+        ("",t("Target attacker","Cibler l'attaquant","Angreifer wählen"),None),
+        ("",t("Nitro","Nitro","Nitro"),Some(t("Menu: Back","Menu : Retour","Menü: Zurück"))),
+        ("",t("Cycle guns","Changer d'arme","Waffen wechseln"),Some(t("Menu: Select","Menu : Valider","Menü: Auswählen"))),
+        ("",t("Cycle views","Changer de vue","Ansicht wechseln"),None),
+        (if ps{"R STICK"}else{"RS"},t("Yaw / Throttle","Lacet / gaz","Gieren / Gas"),None),
+    ];
+    for (i,(y,(head,action,menu))) in RIGHT_ROWS.into_iter().zip(right).enumerate(){
+        if !head.is_empty(){draw(rect(578,y+3,614,y+23),head,12,true,LIGHT,true);}
+        if let Some(menu)=menu{
+            draw(rect(622,y-1,768,y+16),action,14,false,GOLD,true);
+            draw(rect(622,y+16,768,y+31),menu,12,false,LIGHT,false);
+        }else if i==6{
+            draw(rect(622,y-1,768,y+16),action,14,false,GOLD,true);
+            draw(rect(622,y+16,768,y+31),t("Up: increase","Haut : augmenter","Oben: mehr"),12,false,LIGHT,false);
+            draw(rect(622,y+31,768,y+46),t("Down: decrease","Bas : réduire","Unten: weniger"),12,false,LIGHT,false);
+        }else{
+            draw(rect(622,y+1,768,y+26),action,14,false,GOLD,true);
+        }
+    }
     draw(rect(215,392,585,414),t("ESC / ENTER / SPACE OR BUTTON TO RETURN","ÉCHAP / ENTRÉE / ESPACE OU BOUTON","ESC / ENTER / LEERTASTE ODER TASTE"),13,true,GOLD,true);
     ok
 }
@@ -540,6 +557,13 @@ pub fn note_hd(view:Rect){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn direct_callout_rows_leave_room_for_secondary_labels(){
+        assert_eq!(LEFT_ROWS.len(),5);
+        assert_eq!(RIGHT_ROWS.len(),7);
+        assert!(LEFT_ROWS.windows(2).all(|p|p[1]-p[0]>=32));
+        assert!(RIGHT_ROWS.windows(2).all(|p|p[1]-p[0]>=32));
+        assert!(RIGHT_ROWS[6]+46<390);
+    }
     #[test]fn exact_bounded_container_structure(){
         let mut p=MAGIC.to_vec();p.extend((W as u32).to_le_bytes());p.extend((ART_H as u32).to_le_bytes());p.extend(3u32.to_le_bytes());
         for v in [b"abc",b"def",b"ghi"]{p.extend(3u32.to_le_bytes());p.extend(v);}

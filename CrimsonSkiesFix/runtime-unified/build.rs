@@ -11,8 +11,8 @@ fn controls_art(){
     println!("cargo:rerun-if-changed={}",path.display());
     match fs::read(&path){
         Ok(bytes)=>{
-            assert_eq!(bytes.len(),2555973,"wrong controls artwork length");
-            assert_eq!(sha256::hex(&bytes),"79e6ac7529f3234dd364d752ff5405915d6daf537f5114cc4c1751813a0e6044","wrong controls artwork SHA-256");
+            assert_eq!(bytes.len(),1806998,"wrong controls artwork length");
+            assert_eq!(sha256::hex(&bytes),"82bfbfa63a19b93f02ae744a670e7ed290c94609061790d53e7b45dbbf055a97","wrong controls artwork SHA-256");
             println!("cargo:rustc-cfg=crimson_controls_embedded");
         },
         Err(e) if e.kind()==std::io::ErrorKind::NotFound&&env::var(REQUIRED).as_deref()!=Ok("1")=>{

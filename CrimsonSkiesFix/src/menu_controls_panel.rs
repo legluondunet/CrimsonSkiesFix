@@ -733,10 +733,17 @@ impl Painter{
         self.line_color(&[(x-1,y-1),(x+1,y+1)],LIGHT,1);
     }
     unsafe fn label(&mut self,x:i32,y:i32,head:&str,body:&str){
-        self.plate(rect(x,y,x+196,y+31));
-        self.rounded(rect(x+7,y+6,x+54,y+25),DARK,6);
+        // Compact identifier only; descriptions are printed directly
+        // over the red field, without the former full-width plaques.
+        self.rounded(rect(x+7,y+6,x+54,y+25),BRASS_DARK,6);
+        self.rounded(rect(x+8,y+7,x+53,y+24),DARK,5);
         self.text(rect(x+8,y+5,x+53,y+26),head,12,true,1,LIGHT);
-        self.text(rect(x+58,y+4,x+190,y+27),body,13,true,0,LIGHT);
+        if let Some((action,menu))=body.split_once('\n'){
+            self.text(rect(x+58,y+1,x+190,y+16),action,13,true,0,LIGHT);
+            self.text(rect(x+58,y+16,x+190,y+30),menu,11,false,0,LIGHT);
+        }else{
+            self.text(rect(x+58,y+4,x+190,y+27),body,13,true,0,LIGHT);
+        }
     }
     unsafe fn wire(&mut self,pts:&[(i32,i32)]){
         self.line_color(pts,INK,4);
@@ -876,22 +883,17 @@ impl Painter{
         self.label(l,50,b.lt,tr("Fire rockets","Tir roquettes","Raketenfeuer"));
         self.label(l,87,b.lb,tr("Previous enemy","Ennemi précédent","Voriger Gegner"));
         self.label(l,124,tr("D-PAD","CROIX","KREUZ"),tr("Menu cursor","Curseur menu","Menüzeiger"));
-        self.label(l,161,tr("L STICK","STICK G","L STICK"),tr("Pitch / Roll","Tangage / roulis","Nicken / Rollen"));
+        self.label(l,161,tr("L STICK","STICK G","L STICK"),tr("Pitch / Roll\nMenu: cursor","Tangage / roulis\nMenu : curseur","Nicken / Rollen\nMenü: Zeiger"));
         self.label(l,198,if ps{"L3"}else{"LS"},tr("Cycle rockets","Changer roquettes","Raketen wechseln"));
         self.label(l,235,tr("R STICK","STICK D","R STICK"),tr("Yaw / Throttle","Lacet / gaz","Gieren / Gas"));
         self.label(r,50,b.rt,tr("Fire guns","Tir mitrailleuses","MG-Feuer"));
         self.label(r,87,b.rb,tr("Next enemy","Ennemi suivant","Nächster Gegner"));
         self.label(r,124,b.north,tr("Target attacker","Cibler l'attaquant","Angreifer wählen"));
-        self.label(r,161,b.east,tr("Nitro","Nitro","Nitro"));
-        self.label(r,198,b.south,tr("Cycle guns","Changer d'arme","Waffen wechseln"));
+        self.label(r,161,b.east,tr("Nitro\nMenu: Back","Nitro\nMenu : Retour","Nitro\nMenü: Zurück"));
+        self.label(r,198,b.south,tr("Cycle guns\nMenu: Select","Changer d'arme\nMenu : Valider","Waffen wechseln\nMenü: Auswählen"));
         self.label(r,235,b.west,tr("Cycle views","Changer de vue","Ansicht wechseln"));
-        self.plate(rect(306,260,494,283));
         let pause=format!("{} : {}",b.start,tr("Pause","Pause","Pause"));
         self.text(rect(311,261,489,282),&pause,13,true,1,LIGHT);
-        let menus=format!("{}: {} = {}   {} = {}",tr("MENUS","MENUS","MENÜS"),b.south,tr("Select","Valider","Auswählen"),b.east,tr("Back","Retour","Zurück"));
-        let movies=format!("{}: {} / {} / {} = {}",tr("CINEMATICS","CINÉMATIQUES","ZWISCHENSEQUENZEN"),b.south,b.east,b.start,tr("Skip","Passer","Überspringen"));
-        self.text(rect(38,284,762,300),&menus,13,false,1,LIGHT);
-        self.text(rect(38,301,762,317),&movies,13,false,1,LIGHT);
         self.plate(rect(214,319,586,341));
         self.text(rect(221,319,579,341),tr("ESC / ENTER / SPACE OR BUTTON TO RETURN","ÉCHAP / ENTRÉE / ESPACE OU BOUTON","ESC / ENTER / LEERTASTE ODER TASTE"),13,true,1,LIGHT);
     }
