@@ -5,8 +5,8 @@
 use std::{collections::VecDeque,ffi::c_void,io::{Read,Seek,SeekFrom},ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU32,Ordering}}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
-const PACK_SHA:&str="f833d92359c393b94c4a25cda424ca4e72c5269c8787a63ce2bc0796343254bf";
-const PACK_LEN:usize=1820597;
+const PACK_SHA:&str="73ffd122bc5f4edd00b10f8263844abea6496b2eadc24cc689c3bd3228424e51";
+const PACK_LEN:usize=1811519;
 const W:usize=1600;
 const HGT:usize=1200;
 const ART_H:usize=840;
