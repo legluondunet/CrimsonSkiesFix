@@ -246,6 +246,16 @@ static BLT_SIGNATURE_LOGS:AtomicUsize=AtomicUsize::new(0);
 // fresh log ONLY when [Debug] Log=1. Never append across launches, and
 // never truncate a prior diagnostic file for an ordinary Log=0 launch.
 fn should_open_game_session_log(config:&Config)->bool{config.log_enabled}
+
+// Preferences lifecycle and page identity are functional inputs to the
+// controller help panel. Neither requires debug logging or widescreen.
+// The separate video-write guards retain their own stricter predicates.
+fn functional_menu_hooks_enabled(config:&Config)->bool{
+    config.experimental_windowed_adapter&&!config.directdraw_passthrough
+}
+fn diagnostic_menu_hooks_enabled(config:&Config)->bool{
+    functional_menu_hooks_enabled(config)&&config.log_enabled
+}
 fn fresh_game_session_log(path:&std::path::Path)->std::io::Result<File>{
     OpenOptions::new().create(true).write(true).truncate(true).open(path)
 }
@@ -600,7 +610,7 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
     // Graphics guard and menu-visibility state must not depend on logging.
     static GOS_MENU_EVENT_ONCE:Once=Once::new();
     GOS_MENU_EVENT_ONCE.call_once(||{
-        if cfg().experimental_windowed_adapter && cfg().native_3d_widescreen && cfg().desktop_resolution {
+        if functional_menu_hooks_enabled(cfg()) {
             log("WINDOWED-DIAG: menu_gos_event hook install begin");
             let active=unsafe{menu_gos_event::install()};
             log(&format!("MENU-GOS-EVENT: hook_available={active}"));
@@ -634,7 +644,7 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
     // backend guards, it never changes native GUI behavior.
     static GOS_UI_TRACE_ONCE:Once=Once::new();
     GOS_UI_TRACE_ONCE.call_once(||{
-        if cfg().experimental_windowed_adapter && cfg().log_enabled {
+        if diagnostic_menu_hooks_enabled(cfg()) {
             log("WINDOWED-DIAG: menu_ui_trace hook install begin");
             let (data,control)=unsafe{menu_ui_trace::install()};
             log(&format!("MENU-GOS-UI: data_registered={data} control_registered={control}"));
@@ -646,7 +656,7 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
     // Original calls, strings and return values remain unchanged.
     static GOS_UI_PAGES_ONCE:Once=Once::new();
     GOS_UI_PAGES_ONCE.call_once(||{
-        if cfg().experimental_windowed_adapter {
+        if functional_menu_hooks_enabled(cfg()) {
             log("WINDOWED-DIAG: menu_ui_pages hook install begin");
             let (pages,localize)=unsafe{menu_ui_pages::install()};
             log(&format!("MENU-GOS-PAGE: page_registered={pages} localize_registered={localize}"));
@@ -783,6 +793,30 @@ mod trace_tests {
         assert!(!should_open_game_session_log(&c));
         // Logging is a side effect, not a requirement for camera, DD4,
         // or WinMM bootstrap: no other branch should open the file.
+    }
+    #[test]
+    fn functional_menu_hooks_do_not_depend_on_log_or_widescreen(){
+        let mut c=Config::default();
+        c.experimental_windowed_adapter=true;
+        c.directdraw_passthrough=false;
+        for logging in [false,true]{
+            c.log_enabled=logging;
+            for wide in [false,true]{
+                c.native_3d_widescreen=wide;
+                for desktop in [false,true]{
+                    c.desktop_resolution=desktop;
+                    assert!(functional_menu_hooks_enabled(&c));
+                    assert_eq!(diagnostic_menu_hooks_enabled(&c),logging);
+                }
+            }
+        }
+        c.directdraw_passthrough=true;
+        assert!(!functional_menu_hooks_enabled(&c));
+        assert!(!diagnostic_menu_hooks_enabled(&c));
+        c.directdraw_passthrough=false;
+        c.experimental_windowed_adapter=false;
+        assert!(!functional_menu_hooks_enabled(&c));
+        assert!(!diagnostic_menu_hooks_enabled(&c));
     }
     #[test]
     fn fresh_game_log_does_not_erase_persistent_installer_report(){

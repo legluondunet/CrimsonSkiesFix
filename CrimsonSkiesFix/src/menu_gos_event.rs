@@ -25,14 +25,14 @@ const MAX_EVENTS:u32=80;
 static EVENTS:AtomicU32=AtomicU32::new(0);
 static OBSERVER_INSTALLED:AtomicBool=AtomicBool::new(false);
 static VIDEO_PREFERENCES_OPEN:AtomicBool=AtomicBool::new(false);
-/// Diagnostic-only script data session, independent of the separate
+/// Functional Preferences transaction state, independent of the separate
 /// Campaign-art branding heuristic. The latter may clear its visual
 /// hint on an intermediate frame while the Video script is still live.
 static PREFERENCES_DATA_SESSION:AtomicBool=AtomicBool::new(false);
 
 /// The original GOS command 13 began editing the Preferences transaction.
-/// Diagnostic hint only: this does not prove which tab or exact widget
-/// is visible. Never use it alone to block input or change game state.
+/// This does not prove which tab or widget is visible. The controller
+/// panel combines it with authenticated page identity and UI geometry.
 pub(crate) fn preferences_transaction_active()->bool{
     PREFERENCES_DATA_SESSION.load(Ordering::Acquire)
 }
@@ -117,7 +117,7 @@ unsafe extern "system" fn observe_callback(
     // After the original call the event structure may be invalid, so
     // inspect the ID first, without dereferencing nested object pointers.
     let command=if third.is_null(){u32::MAX}else{ptr::read_unaligned(third)};
-    let record=should_trace(command,EVENTS.load(Ordering::Relaxed),
+    let record=crate::cfg().log_enabled&&should_trace(command,EVENTS.load(Ordering::Relaxed),
         crate::menu_video_probe::legacy_ui_active());
     let before=if record{Some((
         ptr::read_volatile(SELECTED_DEVICE as *const u32),
