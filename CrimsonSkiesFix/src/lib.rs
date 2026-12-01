@@ -610,7 +610,7 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
     // Graphics guard and menu-visibility state must not depend on logging.
     static GOS_MENU_EVENT_ONCE:Once=Once::new();
     GOS_MENU_EVENT_ONCE.call_once(||{
-        if functional_menu_hooks_enabled(cfg()) {
+        if functional_menu_hooks_enabled(&cfg()) {
             log("WINDOWED-DIAG: menu_gos_event hook install begin");
             let active=unsafe{menu_gos_event::install()};
             log(&format!("MENU-GOS-EVENT: hook_available={active}"));
@@ -644,7 +644,7 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
     // backend guards, it never changes native GUI behavior.
     static GOS_UI_TRACE_ONCE:Once=Once::new();
     GOS_UI_TRACE_ONCE.call_once(||{
-        if diagnostic_menu_hooks_enabled(cfg()) {
+        if diagnostic_menu_hooks_enabled(&cfg()) {
             log("WINDOWED-DIAG: menu_ui_trace hook install begin");
             let (data,control)=unsafe{menu_ui_trace::install()};
             log(&format!("MENU-GOS-UI: data_registered={data} control_registered={control}"));
@@ -656,7 +656,7 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
     // Original calls, strings and return values remain unchanged.
     static GOS_UI_PAGES_ONCE:Once=Once::new();
     GOS_UI_PAGES_ONCE.call_once(||{
-        if functional_menu_hooks_enabled(cfg()) {
+        if functional_menu_hooks_enabled(&cfg()) {
             log("WINDOWED-DIAG: menu_ui_pages hook install begin");
             let (pages,localize)=unsafe{menu_ui_pages::install()};
             log(&format!("MENU-GOS-PAGE: page_registered={pages} localize_registered={localize}"));
