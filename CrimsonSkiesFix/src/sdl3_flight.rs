@@ -150,7 +150,22 @@ impl Activity{
         edge
     }
 }
-struct Candidate{id:u32,handle:Obj,activity:Activity}
+// Diagnostics are passive: the activity gate and switching policy stay unchanged.
+#[derive(Clone,Copy,Debug,Default)]
+struct CandidateTrace{
+    last:Option<(bool,bool,bool)>,
+    last_report:Option<Instant>,
+}
+impl CandidateTrace{
+    fn sample(&mut self,now:Instant,center:bool,neutral_seen:bool,intent:bool)->bool{
+        let state=(center,neutral_seen,intent);
+        let changed=self.last!=Some(state);
+        let periodic=!neutral_seen&&self.last_report.is_none_or(|t|now.saturating_duration_since(t)>=Duration::from_secs(2));
+        self.last=Some(state);
+        if changed||periodic{self.last_report=Some(now);true}else{false}
+    }
+}
+struct Candidate{id:u32,handle:Obj,activity:Activity,trace:CandidateTrace}
 struct Flight{
     api:Api,pad:Obj,id:u32,armed:bool,throttle:f32,
     last:Instant,scan:Option<Instant>,last_log:Option<Instant>,last_state:[u8;STATE_LEN],
@@ -199,6 +214,9 @@ impl Flight{
             let c=&self.candidates[i];
             if (self.api.connected)(c.handle){i+=1;continue;}
             let c=self.candidates.remove(i);
+            if crate::cfg().log_enabled{
+                crate::log(&format!("SDL3-SELECT-DIAG: disconnected id={} active={} neutral_seen={}",c.id,c.id==self.id,c.activity.neutral_seen));
+            }
             if c.id==self.id{
                 crate::log(&format!("SDL3-FLIGHT: disconnected id={}",self.id));
                 self.pad=ptr::null_mut();self.id=0;self.armed=false;self.idle_since=None;
@@ -217,7 +235,17 @@ impl Flight{
                 if self.candidates.len()>=32{break;}
                 if self.candidates.iter().any(|c|c.id==id){continue;}
                 let handle=(self.api.open)(id);
-                if !handle.is_null(){self.candidates.push(Candidate{id,handle,activity:Activity::default()});}
+                if !handle.is_null(){
+                    if crate::cfg().log_enabled{
+                        let n=(self.api.name)(handle);
+                        let name=if n.is_null(){"unknown".to_owned()}else{
+                            CStr::from_ptr(n).to_string_lossy().chars().take(100)
+                                .map(|c|if c.is_control(){' '}else{c}).collect()
+                        };
+                        crate::log(&format!("SDL3-SELECT-DIAG: opened id={id} name={name:?} type={}",(self.api.kind)(handle)));
+                    }
+                    self.candidates.push(Candidate{id,handle,activity:Activity::default(),trace:CandidateTrace::default()});
+                }
             }
             self.candidates.sort_by_key(|c|c.id);
             let mut first=0u8;let mut mask=0u8;
@@ -242,6 +270,19 @@ impl Flight{
             let raw=std::array::from_fn(|i|(self.api.axis)(c.handle,i as i32));
             let buttons=(0..15).fold(0u32,|m,i|m|(((self.api.button)(c.handle,i) as u32)<<i))&BASIC_MASK;
             let edge=c.activity.observe(raw,buttons);
+            if crate::cfg().log_enabled&&c.id!=self.id{
+                let center=centered(raw,buttons);
+                if c.trace.sample(now,center,c.activity.neutral_seen,c.activity.was_intent){
+                    let reason=if !c.activity.neutral_seen{"waiting-neutral"}
+                        else if edge{"intent-edge"}
+                        else if c.activity.was_intent{"held-intent"}
+                        else{"waiting-intent"};
+                    crate::log(&format!("SDL3-SELECT-DIAG: candidate id={} active_id={} raw={raw:?} buttons={buttons:#010x} centered={center} neutral_seen={} intent={} edge={edge} state={reason}",c.id,self.id,c.activity.neutral_seen,c.activity.was_intent));
+                }
+                if edge&&contender.is_some(){
+                    crate::log(&format!("SDL3-SELECT-DIAG: rejected id={} reason=another-contender",c.id));
+                }
+            }
             if c.id==self.id{current=Some((raw,buttons));}
             else if edge&&contender.is_none(){contender=Some((c.id,c.handle,raw,buttons));}
         }
@@ -251,6 +292,13 @@ impl Flight{
                 now.saturating_duration_since(since)>=SWITCH_IDLE
             }else{self.idle_since=None;false}
         }else{true};
+        if !idle&&crate::cfg().log_enabled{
+            if let (Some((id,_,_,_)),Some((raw,buttons)))=(contender,current){
+                let elapsed=self.idle_since.map(|t|now.saturating_duration_since(t).as_millis());
+                let reason=if centered(raw,buttons){"active-idle-delay"}else{"active-not-neutral"};
+                crate::log(&format!("SDL3-SELECT-DIAG: rejected id={id} active_id={} reason={reason} active_raw={raw:?} active_buttons={buttons:#010x} idle_ms={elapsed:?} required_ms={}",self.id,SWITCH_IDLE.as_millis()));
+            }
+        }
         if idle{
             if let Some((id,handle,raw,buttons))=contender{
                 self.select(id,handle);
@@ -355,7 +403,7 @@ impl Flight{
             self.was_foreground=false;self.armed=false;self.clear_controls();
             crate::menu_controls_panel::suspend_for_focus_loss();
             self.idle_since=None;
-            for c in &mut self.candidates{c.activity=Activity::default();}
+            for c in &mut self.candidates{c.activity=Activity::default();c.trace=CandidateTrace::default();}
             publish(&neutral(self.throttle as i32),false,true);return false;
         }
         if !self.was_foreground{
@@ -761,6 +809,17 @@ mod tests{
         assert!(!a.observe([0;6],0));
         assert!(a.observe([0;6],1));
         assert!(!a.observe([0;6],1));
+    }
+    #[test]fn candidate_diagnostic_reports_changes_and_limits_waiting_samples(){
+        let mut d=CandidateTrace::default();
+        let now=Instant::now();
+        assert!(d.sample(now,false,false,false));
+        assert!(!d.sample(now+Duration::from_millis(100),false,false,false));
+        assert!(d.sample(now+Duration::from_secs(2),false,false,false));
+        assert!(d.sample(now+Duration::from_secs(2),true,true,false));
+        assert!(!d.sample(now+Duration::from_secs(5),true,true,false));
+        assert!(d.sample(now+Duration::from_secs(5),false,true,true));
+        assert!(!d.sample(now+Duration::from_secs(5),false,true,true));
     }
     #[test]fn inactive_guide_and_small_drift_do_not_select(){
         let mut a=Activity::default();
