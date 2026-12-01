@@ -5,8 +5,8 @@
 use std::{collections::VecDeque,ffi::c_void,io::{Read,Seek,SeekFrom},ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU32,Ordering}}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
-const PACK_SHA:&str="76fff29c7658ad914177824de68330de27977748d7cb342527a5dff73d1a00f2";
-const PACK_LEN:usize=1806589;
+const PACK_SHA:&str="d12eed50dff5f38e58a79fe36e311a930e86c4eb5fc9afaf6fabdd8b09bd6d98";
+const PACK_LEN:usize=1823711;
 const W:usize=1600;
 const HGT:usize=1200;
 const ART_H:usize=840;
@@ -82,6 +82,7 @@ fn unpack(p:&[u8],family:u8)->Option<Vec<u8>>{
 fn info_for(w:usize,h:usize)->BitmapInfo{BitmapInfo{size:40,width:w as i32,height:-(h as i32),planes:1,bits:32,compression:0,image_size:(w*h*4) as u32,xppm:0,yppm:0,used:0,important:0}}
 fn info()->BitmapInfo{info_for(W,HGT)}
 #[repr(C)]struct Size{cx:i32,cy:i32}
+#[repr(C)]#[derive(Clone,Copy,Debug,PartialEq,Eq)]struct Point{x:i32,y:i32}
 #[link(name="gdi32")]
 extern "system"{
     fn CreateCompatibleDC(dc:H)->H;
@@ -94,8 +95,9 @@ extern "system"{
     fn SetTextColor(dc:H,c:u32)->u32;
     fn GetTextExtentPoint32W(dc:H,t:*const u16,len:i32,size:*mut Size)->i32;
     fn CreatePen(style:i32,width:i32,color:u32)->H;
-    fn MoveToEx(dc:H,x:i32,y:i32,previous:*mut c_void)->i32;
-    fn LineTo(dc:H,x:i32,y:i32)->i32;
+    fn Polyline(dc:H,points:*const Point,count:i32)->i32;
+    fn CreateSolidBrush(color:u32)->H;
+    fn Ellipse(dc:H,left:i32,top:i32,right:i32,bottom:i32)->i32;
     fn GdiFlush()->i32;
     fn SaveDC(dc:H)->i32;
     fn RestoreDC(dc:H,saved:i32)->i32;
@@ -144,34 +146,70 @@ unsafe fn text_fit(dc:H,logical:Rect,t:&str,max:i32,center:bool,color:u32,bold:b
     }
     None // never silently truncate a label
 }
-// The artwork contains only the diagonal left leader, beginning at
-// its elbow (x=230 logical pixels). Draw the whole horizontal leg in
-// one operation from six logical pixels after the longest text line.
-// This avoids the visible joint in the middle of the horizontal leg.
+// The generated artwork contains no left leader pixels. Draw the entire
+// two-segment leader with one Polyline per relief layer, never splice
+// a GDI horizontal stroke onto a separately rasterized diagonal.
+// Anchor coordinates are HD panel-local pixels from build_redesign.py.
+const LEFT_XBOX:[(i32,i32);5]=[(618,256),(598,293),(609,367),(636,395),(693,472)];
+const LEFT_SONY:[(i32,i32);5]=[(567,256),(565,291),(582,362),(655,477),(674,502)];
 fn left_leader_bounds(width:i32)->Option<(i32,i32)>{
     if !(1..=254).contains(&width){return None;}
-    let start=160+width+12;
-    (start<460).then_some((start,461))
+    Some((160+width+12,460))
 }
-unsafe fn extend_left_leader(dc:H,row:i32,width:i32)->bool{
-    let Some((start,end))=left_leader_bounds(width)else{return width>0;};
+fn left_leader_points(family:u8,index:usize,width:i32)->Option<[Point;3]>{
+    let (start,elbow)=left_leader_bounds(width)?;
+    let row=*LEFT_ROWS.get(index)?;
+    let (ax,ay)=*if family==3{LEFT_SONY.get(index)?}else{LEFT_XBOX.get(index)?};
     let y=(row+13)*2+ART_Y as i32;
+    Some([Point{x:start,y},Point{x:elbow,y},Point{x:ax,y:ay+ART_Y as i32}])
+}
+unsafe fn draw_left_leader(dc:H,family:u8,index:usize,width:i32)->bool{
+    let Some(points)=left_leader_points(family,index,width)else{return false;};
     let mut ok=true;
     for (dy,weight,color) in [(2,6,0x00070f23),(0,4,0x003c7eae),(0,2,0x00a4e1fb)]{
         let pen=CreatePen(0,weight,color);
         if pen.is_null(){return false;}
         let old=SelectObject(dc,pen);
         if old.is_null()||old as isize == -1{DeleteObject(pen);return false;}
-        ok&=MoveToEx(dc,start,y+dy,ptr::null_mut())!=0&&LineTo(dc,end,y+dy)!=0;
+        let path=points.map(|p|Point{x:p.x,y:p.y+dy});
+        ok&=Polyline(dc,path.as_ptr(),path.len() as i32)!=0;
         SelectObject(dc,old);DeleteObject(pen);
     }
+    let p=points[2];
+    let pen=CreatePen(0,2,0x000c2136);
+    let brush=CreateSolidBrush(0x0042b0e3);
+    if pen.is_null()||brush.is_null(){
+        if !pen.is_null(){DeleteObject(pen);}if !brush.is_null(){DeleteObject(brush);}
+        return false;
+    }
+    let old_pen=SelectObject(dc,pen);
+    if old_pen.is_null()||old_pen as isize == -1{DeleteObject(pen);DeleteObject(brush);return false;}
+    let old_brush=SelectObject(dc,brush);
+    if old_brush.is_null()||old_brush as isize == -1{
+        SelectObject(dc,old_pen);DeleteObject(pen);DeleteObject(brush);return false;
+    }
+    ok&=Ellipse(dc,p.x-7,p.y-7,p.x+8,p.y+8)!=0;
+    SelectObject(dc,old_brush);SelectObject(dc,old_pen);DeleteObject(brush);DeleteObject(pen);
+    let glint=CreateSolidBrush(0x00a7eaff);
+    let glint_pen=CreatePen(0,1,0x00a7eaff);
+    if glint.is_null()||glint_pen.is_null(){
+        if !glint.is_null(){DeleteObject(glint);}if !glint_pen.is_null(){DeleteObject(glint_pen);}return false;
+    }
+    let op=SelectObject(dc,glint_pen);
+    if op.is_null()||op as isize == -1{DeleteObject(glint);DeleteObject(glint_pen);return false;}
+    let ob=SelectObject(dc,glint);
+    if ob.is_null()||ob as isize == -1{SelectObject(dc,op);DeleteObject(glint);DeleteObject(glint_pen);return false;}
+    ok&=Ellipse(dc,p.x-3,p.y-4,p.x+2,p.y+2)!=0;
+    SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(glint);DeleteObject(glint_pen);
     ok
 }
 // Text stays separate from the artwork, so the exact same layout and
 // real SDL3 mapping are used in each supported language. The colored
 // face-button symbols are included in the transparent artwork, not fonts.
-const LEFT_ROWS:[i32;5]=[84,128,172,216,260];
-const RIGHT_ROWS:[i32;7]=[84,124,164,204,244,284,324];
+// Same 42-pixel baseline rhythm for both columns, with extra space
+// for the right column's three-line throttle explanation.
+const LEFT_ROWS:[i32;5]=[84,126,168,210,252];
+const RIGHT_ROWS:[i32;7]=[84,126,168,210,252,294,336];
 unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let ps=family==3;
     let t=|e,f,d|tr(lang,e,f,d);
@@ -192,7 +230,7 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let lt=(if ps{"L2"}else{"LT"},t("Fire rockets","Tir roquettes","Raketenfeuer"),None);
     let lb=(if ps{"L1"}else{"LB"},t("Previous enemy","Ennemi précédent","Voriger Gegner"),None);
     let left=if ps{[lt,lb,dp,ls,l3]}else{[lt,lb,ls,l3,dp]};
-    for (y,(head,action,menu)) in LEFT_ROWS.into_iter().zip(left){
+    for (index,(y,(head,action,menu))) in LEFT_ROWS.into_iter().zip(left).enumerate(){
         draw(rect(34,y+3,72,y+23),head,12,true,LIGHT,true);
         let width=if let Some(menu)=menu{
             let action_width=draw(rect(80,y-1,209,y+16),action,14,false,GOLD,true);
@@ -201,7 +239,7 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
         }else{
             draw(rect(80,y+1,209,y+26),action,14,false,GOLD,true)
         };
-        leaders_ok&=extend_left_leader(dc,y,width);
+        leaders_ok&=draw_left_leader(dc,family,index,width);
     }
     let right=[
         (if ps{"R2"}else{"RT"},t("Fire guns","Tir mitrailleuses","MG-Feuer"),None),
@@ -591,21 +629,32 @@ pub fn note_hd(view:Rect){
 mod tests{
     use super::*;
     #[test]fn left_leaders_follow_actual_text_width_without_overlap(){
-        assert_eq!(left_leader_bounds(100),Some((272,461)));
-        assert_eq!(left_leader_bounds(254),Some((426,461)));
+        assert_eq!(left_leader_bounds(100),Some((272,460)));
+        assert_eq!(left_leader_bounds(254),Some((426,460)));
         assert_eq!(left_leader_bounds(0),None);
         assert_eq!(left_leader_bounds(255),None);
         for width in 1..=254{
             let (start,end)=left_leader_bounds(width).unwrap();
             assert_eq!(start-(160+width),12);
-            assert!(start<460&&end==461);
+            assert!(start<460&&end==460);
         }
     }
     #[test]fn direct_callout_rows_leave_room_for_secondary_labels(){
         assert_eq!(LEFT_ROWS.len(),5);
         assert_eq!(RIGHT_ROWS.len(),7);
-        assert!(LEFT_ROWS.windows(2).all(|p|p[1]-p[0]>=32));
-        assert!(RIGHT_ROWS.windows(2).all(|p|p[1]-p[0]>=32));
+        assert!(LEFT_ROWS.windows(2).all(|p|p[1]-p[0]==42));
+        assert!(RIGHT_ROWS.windows(2).all(|p|p[1]-p[0]==42));
+        assert_eq!(&LEFT_ROWS[..],&RIGHT_ROWS[..5]);
+        for family in [2,3]{
+            for i in 0..5{
+                for width in [1,100,254]{
+                    let p=left_leader_points(family,i,width).unwrap();
+                    assert!(p[0].x<p[1].x&&p[1].x<p[2].x);
+                    assert_eq!(p[0].y,p[1].y);
+                    assert_eq!(p.len()-1,2);
+                }
+            }
+        }
         assert!(RIGHT_ROWS[6]+46<390);
     }
     #[test]fn exact_bounded_container_structure(){
