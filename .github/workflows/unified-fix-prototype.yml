@@ -35,6 +35,8 @@ permissions:
 jobs:
   unified-windows-x86:
     runs-on: windows-latest
+    outputs:
+      smoke_artifact_id: ${{ steps.smoke-upload.outputs.artifact-id }}
     name: Build and smoke test single fix.dll + mandatory installer (x86)
     defaults:
       run:
@@ -261,19 +263,20 @@ jobs:
             "RuntimeCargoLockSHA256=$((Get-FileHash 'runtime-unified/Cargo.lock' -Algorithm SHA256).Hash.ToLowerInvariant())",
             "ThirdPartyNoticesSHA256=$((Get-FileHash 'unified-dist/THIRD-PARTY-NOTICES.txt' -Algorithm SHA256).Hash.ToLowerInvariant())",
             "SDL3SHA256=$env:CRIMSONSKIESFIX_SDL3_SHA256") | Set-Content -Encoding utf8 'unified-dependency-locks/build-commit.txt'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CrimsonSkiesFix-UNIFIED-DEPENDENCY-LOCKS
-          path: CrimsonSkiesFix/unified-dependency-locks/*
-          retention-days: 7
-          if-no-files-found: error
+          Get-ChildItem 'unified-dependency-locks' -File | Sort-Object Name | ForEach-Object {
+            Write-Host "::group::$($_.Name)"
+            Get-Content -LiteralPath $_.FullName
+            Write-Host '::endgroup::'
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: CrimsonSkiesFix-UNIFIED-X86-TEST-ONLY
           path: CrimsonSkiesFix/unified-dist/*
           retention-days: 7
           if-no-files-found: error
+      # Temporary job-to-job transport, not a distributable candidate.
       - uses: actions/upload-artifact@v4
+        id: smoke-upload
         with:
           name: CrimsonSkiesFix-UNIFIED-SYNTHETIC-WINE-SMOKE
           path: CrimsonSkiesFix/unified-synthetic-smoke/*
@@ -348,3 +351,21 @@ jobs:
           test ! -e installer-smoke/game
           grep -q 'AUTO_INSTALL_RESULT=ERROR' installer-smoke/CrimsonSkiesFix_installer.log
           echo 'INSTALLER-WINE32-NONINTERACTIVE PASS: no-argument launch exits with 2'
+
+  cleanup-wine-smoke-transport:
+    name: Remove temporary Wine smoke transport
+    runs-on: ubuntu-24.04
+    needs: [unified-windows-x86, unified-wine32-smoke]
+    if: ${{ always() && needs.unified-windows-x86.outputs.smoke_artifact_id != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    permissions:
+      actions: write
+    timeout-minutes: 5
+    steps:
+      - name: Delete only this run's temporary smoke artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.unified-windows-x86.outputs.smoke_artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
