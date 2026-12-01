@@ -310,6 +310,8 @@ extern "system"{
     fn DeleteObject(obj:H)->i32;
     fn SetBkMode(dc:H,mode:i32)->i32;
     fn SetTextColor(dc:H,color:u32)->u32;
+    fn SetTextCharacterExtra(dc:H,extra:i32)->i32;
+    fn GetTextExtentPoint32W(dc:H,text:*const u16,count:i32,size:*mut Point)->i32;
     fn CreateFontW(height:i32,width:i32,escapement:i32,orientation:i32,weight:i32,
         italic:u32,underline:u32,strikeout:u32,charset:u32,out_precision:u32,
         clip_precision:u32,quality:u32,pitch_and_family:u32,face:*const u16)->H;
@@ -363,6 +365,8 @@ fn invite_lettering(hovered:bool)->[u32;3]{
 const INVITE_TEXT:Rect=Rect{left:132,top:262,right:312,bottom:283};
 const INVITE_TEXT_HEIGHT:i32=18;
 const INVITE_TEXT_WIDTH:i32=7;
+const INVITE_INK_MARGIN:usize=9;
+const INVITE_MASK_W:usize=384;
 const INVITE_RELIEF:[(i32,i32);3]=[(1,1),(-1,-1),(0,0)];
 fn offset_rect(r:Rect,dx:i32,dy:i32)->Rect{rect(r.left+dx,r.top+dy,r.right+dx,r.bottom+dy)}
 fn mix(a:u32,b:u32,t:u32,n:u32)->u32{
@@ -396,6 +400,36 @@ fn layer(dst:&mut [u8],color:u32,a:u32){
     }
     dst[3]=(a+(u32::from(dst[3])*(255-a)+127)/255) as u8;
 }
+// Measure actual glyph coverage, independently of platform font substitution.
+// Horizontally area-resample the ink, preserving its original height.
+fn fit_invite_mask(source:&[u8],sw:usize,w:usize,h:usize)->Option<Vec<u8>>{
+    if sw==0||h==0||w<=2*INVITE_INK_MARGIN||sw.checked_mul(h)?.checked_mul(4)?!=source.len(){return None;}
+    let coverage=|x:usize,y:usize|->u32{
+        let i=(y*sw+x)*4;
+        (u32::from(source[i])+u32::from(source[i+1])+u32::from(source[i+2])+1)/3
+    };
+    let mut left=sw;let mut right=0;
+    for y in 0..h{for x in 0..sw{
+        if coverage(x,y)!=0{left=left.min(x);right=right.max(x+1);}
+    }}
+    if left>=right||left==0||right==sw{return None;}
+    let span=right-left;
+    let fitted=((span*84+50)/100).max(1).min(w-2*INVITE_INK_MARGIN);
+    let offset=(w-fitted)/2;
+    let mut out=vec![0u8;w.checked_mul(h)?.checked_mul(4)?];
+    for y in 0..h{for x in 0..fitted{
+        let a=x*span;let b=(x+1)*span;
+        let mut sum=0u32;
+        for sx in a/fitted..=(b-1)/fitted{
+            let weight=b.min((sx+1)*fitted)-a.max(sx*fitted);
+            sum+=coverage(left+sx,y)*weight as u32;
+        }
+        let v=((sum+span as u32/2)/span as u32) as u8;
+        let i=(y*w+offset+x)*4;
+        out[i..i+3].fill(v);
+    }}
+    Some(out)
+}
 fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
     if w==0||h==0||w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(pixels.len()){return false;}
     let mask:Vec<u8>=pixels.chunks_exact(4).map(|p|((u16::from(p[0])+u16::from(p[1])+u16::from(p[2])+1)/3) as u8).collect();
@@ -411,7 +445,7 @@ fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
         // Weighted dilation retains the gold grain through translucent grime.
         let mut dirt=0u32;
         for dy in -3i32..=3{for dx in -3i32..=3{
-            let dist=dx.abs()+dy.abs();
+            let dist=2*dx.abs()+dy.abs();
             if dist<=4{dirt=dirt.max(at(dx,dy-1)*(5-dist as u32)/5);}
         }}
         let grain=((x as u32).wrapping_mul(73)^(y as u32).wrapping_mul(151)^((x*y) as u32).wrapping_mul(19))%43;
@@ -421,7 +455,7 @@ fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
             shadow=shadow.max(at(dx-1,dy-2)*if dx==0&&dy==0{230}else{150}/255);
         }}
         let center=at(0,0);
-        let outline=at(-1,0).max(at(1,0)).max(at(0,-1)).max(at(0,1))*180/255;
+        let outline=(at(-1,0).max(at(1,0))*95/255).max(at(0,-1).max(at(0,1))*155/255);
         let highlight=at(1,1)*145/255;
         let dst=&mut pixels[(y*w+x)*4..(y*w+x+1)*4];
         dst.fill(0);
@@ -436,8 +470,9 @@ fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
 unsafe fn draw_invite_face(dc:H,font:H,text:&[u16],state:InviteState)->bool{
     let w=INVITE_TEXT.right-INVITE_TEXT.left;
     let h=INVITE_TEXT.bottom-INVITE_TEXT.top;
-    let info=BitmapInfo{size:40,width:w,height:-h,planes:1,bits:32,compression:0,
-        image_size:(w*h*4) as u32,xppm:0,yppm:0,used:0,important:0};
+    let sw=INVITE_MASK_W as i32;
+    let info=BitmapInfo{size:40,width:sw,height:-h,planes:1,bits:32,compression:0,
+        image_size:(sw*h*4) as u32,xppm:0,yppm:0,used:0,important:0};
     let mem=CreateCompatibleDC(dc);if mem.is_null(){return false;}
     let mut bits:H=ptr::null_mut();
     let dib=CreateDIBSection(mem,&info,0,&mut bits,ptr::null_mut(),0);
@@ -452,20 +487,26 @@ unsafe fn draw_invite_face(dc:H,font:H,text:&[u16],state:InviteState)->bool{
         static CACHE:OnceLock<Mutex<Option<(Vec<u16>,InviteState,Vec<u8>)>>>=OnceLock::new();
         if let Ok(mut cache)=CACHE.get_or_init(||Mutex::new(None)).lock(){
             if cache.as_ref().is_none_or(|(t,s,_)|t.as_slice()!=text||*s!=state){
-                ptr::write_bytes(bits.cast::<u8>(),0,(w*h*4) as usize);
+                ptr::write_bytes(bits.cast::<u8>(),0,(sw*h*4) as usize);
                 SetBkMode(mem,1);SetTextColor(mem,rgb(255,255,255));
-                let mut r=rect(0,0,w,h);
+                SetTextCharacterExtra(mem,1);
+                let mut r=rect(0,0,sw,h);
                 let drawn=DrawTextW(mem,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
                 let flushed=GdiFlush()!=0;
+                *cache=None;
                 if drawn&&flushed{
-                    let pixels=std::slice::from_raw_parts_mut(bits.cast::<u8>(),(w*h*4) as usize);
-                    if shade_invite_mask(pixels,w as usize,h as usize,state){
-                        *cache=Some((text.to_vec(),state,pixels.to_vec()));
-                    }else{*cache=None;}
-                }else{*cache=None;}
+                    let source=std::slice::from_raw_parts_mut(bits.cast::<u8>(),(sw*h*4) as usize);
+                    if let Some(mut pixels)=fit_invite_mask(source,sw as usize,w as usize,h as usize){
+                        if shade_invite_mask(&mut pixels,w as usize,h as usize,state){
+                            *cache=Some((text.to_vec(),state,pixels));
+                        }
+                    }
+                }
             }
             if let Some((_,_,pixels))=cache.as_ref(){
-                ptr::copy_nonoverlapping(pixels.as_ptr(),bits.cast::<u8>(),pixels.len());
+                for (y,row) in pixels.chunks_exact(w as usize*4).enumerate(){
+                    ptr::copy_nonoverlapping(row.as_ptr(),bits.cast::<u8>().add(y*sw as usize*4),row.len());
+                }
                 ok=AlphaBlend(dc,INVITE_TEXT.left,INVITE_TEXT.top,w,h,mem,0,0,w,h,0x01ff0000)!=0;
                 GdiFlush();
             }
@@ -552,11 +593,32 @@ impl Painter{
             if !draw_invite_face(self.dc,font,&text,state){
                 let mut colors=invite_lettering(state!=InviteState::Normal);
                 if state==InviteState::Pressed{colors[2]=rgb(230,32,8);}
-                for ((dx,dy),color) in INVITE_RELIEF.into_iter().zip(colors){
-                    let mut r=offset_rect(INVITE_TEXT,dx,dy);
-                    SetTextColor(self.dc,color);
-                    self.ok&=DrawTextW(self.dc,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
+                let margin=INVITE_INK_MARGIN as i32;
+                let inner=rect(INVITE_TEXT.left+margin,INVITE_TEXT.top,INVITE_TEXT.right-margin,INVITE_TEXT.bottom);
+                let mut painted=false;
+                'fit: for height in (13..=INVITE_TEXT_HEIGHT).rev(){
+                    for width in (2..=6).rev(){
+                        let alt=CreateFontW(-height,width,0,0,500,0,0,0,1,0,0,4,0,face.as_ptr());
+                        if alt.is_null(){continue;}
+                        let previous=SelectObject(self.dc,alt);
+                        if !previous.is_null()&&previous as isize != -1{
+                            let mut extent=Point{x:0,y:0};
+                            if GetTextExtentPoint32W(self.dc,text.as_ptr(),text.len() as i32,&mut extent)!=0&&
+                                extent.x>0&&extent.x<=inner.right-inner.left-2{
+                                painted=true;
+                                for ((dx,dy),color) in INVITE_RELIEF.into_iter().zip(colors){
+                                    let mut r=offset_rect(inner,dx,dy);
+                                    SetTextColor(self.dc,color);
+                                    painted&=DrawTextW(self.dc,text.as_ptr(),text.len() as i32,&mut r,0x20|0x4|0x800|1)>0;
+                                }
+                            }
+                            SelectObject(self.dc,previous);
+                        }
+                        DeleteObject(alt);
+                        if painted{break 'fit;}
+                    }
                 }
+                self.ok&=painted;
             }
             SelectObject(self.dc,old);
         }
@@ -936,6 +998,32 @@ mod tests{
             // rasterization are verified visually on Windows and Wine.
             assert!((invite_label(lang,detected).chars().count() as i32)*INVITE_TEXT_WIDTH<INVITE_TEXT.right-INVITE_TEXT.left);
         }}
+    }
+    #[test]fn measured_invite_fit_centers_long_and_short_ink_with_safe_margins(){
+        let (sw,w,h)=(384,180,21);
+        for span in [1,60,180,240,350]{
+            let mut source=vec![0u8;sw*h*4];
+            for y in 4..15{for x in 7..7+span{
+                let i=(y*sw+x)*4;
+                source[i..i+3].fill(255);
+            }}
+            let result=fit_invite_mask(&source,sw,w,h).unwrap();
+            let expected=((span*84+50)/100).max(1).min(w-2*INVITE_INK_MARGIN);
+            let start=(w-expected)/2;
+            for y in 0..h{for x in 0..w{
+                let i=(y*w+x)*4;
+                let v=if (4..15).contains(&y)&&(start..start+expected).contains(&x){255}else{0};
+                assert_eq!(&result[i..i+4],&[v,v,v,0]);
+            }}
+            let mut shaded=result;
+            assert!(shade_invite_mask(&mut shaded,w,h,InviteState::Hover));
+            for y in 0..h{for x in [0,1,w-2,w-1]{
+                assert_eq!(&shaded[(y*w+x)*4..(y*w+x)*4+4],&[0;4]);
+            }}
+        }
+        assert!(fit_invite_mask(&[0;4],1,180,1).is_none());
+        assert!(fit_invite_mask(&[255;4],1,180,1).is_none());
+        assert!(fit_invite_mask(&[0;4],384,180,21).is_none());
     }
     #[test]fn invite_gradient_and_patina_preserve_premultiplication(){
         assert_eq!(invite_face(InviteState::Hover,0,20),rgb(255,213,122));
