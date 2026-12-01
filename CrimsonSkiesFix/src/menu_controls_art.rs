@@ -5,8 +5,8 @@
 use std::{collections::VecDeque,ffi::c_void,io::{Read,Seek,SeekFrom},ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,AtomicU32,Ordering}}};
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
-const PACK_SHA:&str="d12eed50dff5f38e58a79fe36e311a930e86c4eb5fc9afaf6fabdd8b09bd6d98";
-const PACK_LEN:usize=1823711;
+const PACK_SHA:&str="f833d92359c393b94c4a25cda424ca4e72c5269c8787a63ce2bc0796343254bf";
+const PACK_LEN:usize=1820597;
 const W:usize=1600;
 const HGT:usize=1200;
 const ART_H:usize=840;
@@ -152,9 +152,14 @@ unsafe fn text_fit(dc:H,logical:Rect,t:&str,max:i32,center:bool,color:u32,bold:b
 // Anchor coordinates are HD panel-local pixels from build_redesign.py.
 const LEFT_XBOX:[(i32,i32);5]=[(618,256),(598,293),(609,367),(636,395),(693,472)];
 const LEFT_SONY:[(i32,i32);5]=[(567,256),(565,291),(582,362),(655,477),(674,502)];
+// Match the 22-logical-pixel inset of the frozen left badges.
+const LEFT_SHIFT:i32=22;
+const LEFT_TEXT_X:i32=80+LEFT_SHIFT;
+const LEFT_ELBOW_HD:i32=480;
 fn left_leader_bounds(width:i32)->Option<(i32,i32)>{
     if !(1..=254).contains(&width){return None;}
-    Some((160+width+12,460))
+    let start=LEFT_TEXT_X*2+width+12;
+    (start<LEFT_ELBOW_HD).then_some((start,LEFT_ELBOW_HD))
 }
 fn left_leader_points(family:u8,index:usize,width:i32)->Option<[Point;3]>{
     let (start,elbow)=left_leader_bounds(width)?;
@@ -231,13 +236,13 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let lb=(if ps{"L1"}else{"LB"},t("Previous enemy","Ennemi précédent","Voriger Gegner"),None);
     let left=if ps{[lt,lb,dp,ls,l3]}else{[lt,lb,ls,l3,dp]};
     for (index,(y,(head,action,menu))) in LEFT_ROWS.into_iter().zip(left).enumerate(){
-        draw(rect(34,y+3,72,y+23),head,12,true,LIGHT,true);
+        draw(rect(34+LEFT_SHIFT,y+3,72+LEFT_SHIFT,y+23),head,12,true,LIGHT,true);
         let width=if let Some(menu)=menu{
-            let action_width=draw(rect(80,y-1,209,y+16),action,14,false,GOLD,true);
-            let menu_width=draw(rect(80,y+16,209,y+31),menu,12,false,LIGHT,false);
+            let action_width=draw(rect(LEFT_TEXT_X,y-1,209+LEFT_SHIFT,y+16),action,14,false,GOLD,true);
+            let menu_width=draw(rect(LEFT_TEXT_X,y+16,209+LEFT_SHIFT,y+31),menu,12,false,LIGHT,false);
             action_width.max(menu_width)
         }else{
-            draw(rect(80,y+1,209,y+26),action,14,false,GOLD,true)
+            draw(rect(LEFT_TEXT_X,y+1,209+LEFT_SHIFT,y+26),action,14,false,GOLD,true)
         };
         leaders_ok&=draw_left_leader(dc,family,index,width);
     }
@@ -629,14 +634,14 @@ pub fn note_hd(view:Rect){
 mod tests{
     use super::*;
     #[test]fn left_leaders_follow_actual_text_width_without_overlap(){
-        assert_eq!(left_leader_bounds(100),Some((272,460)));
-        assert_eq!(left_leader_bounds(254),Some((426,460)));
+        assert_eq!(left_leader_bounds(100),Some((316,480)));
+        assert_eq!(left_leader_bounds(254),Some((470,480)));
         assert_eq!(left_leader_bounds(0),None);
         assert_eq!(left_leader_bounds(255),None);
         for width in 1..=254{
             let (start,end)=left_leader_bounds(width).unwrap();
-            assert_eq!(start-(160+width),12);
-            assert!(start<460&&end==460);
+            assert_eq!(start-(LEFT_TEXT_X*2+width),12);
+            assert!(start<LEFT_ELBOW_HD&&end==LEFT_ELBOW_HD);
         }
     }
     #[test]fn direct_callout_rows_leave_room_for_secondary_labels(){
