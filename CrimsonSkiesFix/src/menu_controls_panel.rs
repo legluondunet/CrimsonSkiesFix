@@ -320,8 +320,6 @@ extern "system"{
     fn SetBkMode(dc:H,mode:i32)->i32;
     fn SetTextColor(dc:H,color:u32)->u32;
     fn SetTextCharacterExtra(dc:H,extra:i32)->i32;
-    fn SaveDC(dc:H)->i32;
-    fn RestoreDC(dc:H,saved:i32)->i32;
     fn IntersectClipRect(dc:H,left:i32,top:i32,right:i32,bottom:i32)->i32;
     fn GetTextExtentPoint32W(dc:H,text:*const u16,count:i32,size:*mut Point)->i32;
     fn CreateFontW(height:i32,width:i32,escapement:i32,orientation:i32,weight:i32,
