@@ -382,54 +382,19 @@ const NATIVE_H:usize=42;
 // The Preferences Audio atlas has four 221x42 states. Use its normal
 // gold state (second row). The label is baked in, so reconstruct only
 // the central gold field from nearby unlettered gold in that same row.
-// Use the original gold grain but reconstruct the wider rectangular
-// four-rivet chassis shown in the approved mockup. No retail art is bundled.
-// Rounded-rectangle containment in quarter-pixel coordinates. An inset
-// follows the same corner centers, so each nested bevel is concentric.
-fn plaque_inside(x:i32,y:i32,inset:i32)->bool{
-    let (w,h)=(BUTTON_W as i32*4,BUTTON_H as i32*4);
-    let r=8*4;
-    if x<inset||y<inset||x>=w-inset||y>=h-inset{return false;}
-    let dx=(r-x).max(x-(w-r)).max(0);
-    let dy=(r-y).max(y-(h-r)).max(0);
-    dx*dx+dy*dy<=(r-inset)*(r-inset)
-}
-fn plaque_sample(tile:&[u8],x:i32,y:i32)->[u8;4]{
-    if !plaque_inside(x,y,0){return [0;4];}
-    let (w,h)=(BUTTON_W as i32*4,BUTTON_H as i32*4);
-    let upper=y<h/2;
-    let grain=(((x/4)*73)^((y/4)*151))&7;
-    // The outer steel frame, silver worn edge, dark recess, gold lip.
-    let mut c=if !plaque_inside(x,y,4){[23,22,19]}
-        else if !plaque_inside(x,y,8){if upper{[125,122,109]}else{[63,60,54]}}
-        else if !plaque_inside(x,y,14){[30,27,22]}
-        else if !plaque_inside(x,y,20){if upper{[216,180,105]}else{[99,64,23]}}
-        else{
-            // Sample the recovered original gold texture, preserving its
-            // mottling. Avoid the curved native ends and lower silver rail.
-            let sx=24+(x as usize*173/w as usize).min(172);
-            let sy=7+((y-20).max(0) as usize*24/(h-40) as usize).min(23);
-            let i=(sy*NATIVE_W+sx)*4;
-            if tile[i+3]==255{[tile[i],tile[i+1],tile[i+2]]}
-            else{[176,135,64]}
-        };
-    // Small irregular wear in the frame, leaving the retail grain intact.
-    if !plaque_inside(x,y,20)&&plaque_inside(x,y,4){
-        for v in &mut c{*v=v.saturating_add(grain as u8);}
+// The audio and Keys and Buttons atlases share identical native side
+// fasteners (8x8 source patches at y=16..24). Preserve them 1:1, as
+// well as the original rounded ends, dark bezel and lower metal rail.
+// Only compress the intervening rows; the output stays 220x33.
+fn native_invite_row(y:usize)->usize{
+    debug_assert_eq!(BUTTON_H,33);
+    match y{
+        0..=3=>y,
+        4..=11=>4+(y-4)*12/8,
+        12..=19=>y+4,
+        20..=23=>24+(y-20)*9/4,
+        _=>y+9,
     }
-    // Four raised steel rivets, with top-left specular highlight and
-    // lower-right shadow. All lie inside the shared hit/alpha rectangle.
-    for cx in [10*4,w-10*4]{for cy in [9*4,h-9*4]{
-        let dx=x-cx;let dy=y-cy;let dist=dx*dx+dy*dy;
-        if dist<=16*16{
-            c=if dist>13*13{[26,23,19]}
-                else if (dx+4)*(dx+4)+(dy+4)*(dy+4)<36{[232,226,209]}
-                else if dx+dy<0{[155,150,137]}
-                else if dx+dy<9{[105,103,96]}
-                else{[54,52,48]};
-        }
-    }}
-    [c[2],c[1],c[0],255]
 }
 fn native_invite(atlas:&[u8])->Option<Vec<u8>>{
     if atlas.len()!=NATIVE_W*NATIVE_H*4*4{return None;}
@@ -449,19 +414,16 @@ fn native_invite(atlas:&[u8])->Option<Vec<u8>>{
         }
     }}
     let mut out=vec![0u8;BUTTON_W*BUTTON_H*4];
-    // Box average in premultiplied space, so the transparent steel rim
-    // remains free of black fringes. Sample at four subpixel positions.
+    // Do not filter the original side tabs: preserve exact texels and
+    // their alpha. The native rail and rim also retain their pixel colors.
     for y in 0..BUTTON_H{for x in 0..BUTTON_W{
-        let mut sum=[0u32;4];
-        for oy in [1,3]{for ox in [1,3]{
-            let sample=plaque_sample(&tile,(4*x+ox) as i32,(4*y+oy) as i32);
-            let alpha=u32::from(sample[3]);
-            for k in 0..3{sum[k]+=u32::from(sample[k])*alpha;}
-            sum[3]+=alpha;
-        }}
+        let sx=sliced_axis(x,BUTTON_W,NATIVE_W,24);
+        let sy=native_invite_row(y);
+        let i=(sy*NATIVE_W+sx)*4;
         let j=(y*BUTTON_W+x)*4;
-        for k in 0..3{out[j+k]=((sum[k]+510)/1020) as u8;}
-        out[j+3]=((sum[3]+2)/4) as u8;
+        let alpha=u32::from(tile[i+3]);
+        for k in 0..3{out[j+k]=((u32::from(tile[i+2-k])*alpha+127)/255) as u8;}
+        out[j+3]=alpha as u8;
     }}
     Some(out)
 }
@@ -470,7 +432,7 @@ fn decoration()->Option<&'static [u8]>{
         if let Some(native)=crate::gos_video_lock::read_original_audio_button().ok()
             .and_then(|png|crate::menu_cursor_layer::decode_rgba(&png,NATIVE_W,NATIVE_H*4,512*1024))
             .and_then(|rgba|native_invite(&rgba)){
-            if crate::cfg().log_enabled{crate::log("MENU-CONTROLS-ART: authenticated native PF_B_AUDIO button chassis, gold field reconstructed in memory");}
+            if crate::cfg().log_enabled{crate::log("MENU-CONTROLS-ART: authenticated native PF_B_AUDIO rounded chassis and original square side tabs preserved 1:1; gold field reconstructed in memory");}
             return Some(native);
         }
         if crate::cfg().log_enabled{crate::log("MENU-CONTROLS-ART: original button atlas unavailable; using previous authenticated decoration");}
@@ -634,14 +596,29 @@ mod tests{
         assert_eq!(&out[..4],&[0;4]);
         let center=(BUTTON_H/2*BUTTON_W+BUTTON_W/2)*4;
         assert_eq!(&out[center..center+4],&[60,140,200,255]);
-        // Four rivets are distinct from the reconstructed gold field.
-        for x in [10,BUTTON_W-10]{for y in [9,BUTTON_H-9]{
-            let i=(y*BUTTON_W+x)*4;
-            assert_eq!(out[i+3],255);
-            assert_ne!(&out[i..i+3],&[60,140,200]);
-        }}
+        // The four synthetic corner rivets no longer exist.
+        assert_eq!(native_invite_row(0),0);
+        assert_eq!(native_invite_row(BUTTON_H-1),NATIVE_H-1);
         assert!(out.chunks_exact(4).all(|p|p[..3].iter().all(|&c|c<=p[3])));
         assert!(native_invite(&atlas[..4]).is_none());
+    }
+    #[test]fn native_side_tabs_keep_exact_size_color_and_alpha(){
+        let mut atlas=vec![0u8;NATIVE_W*NATIVE_H*16];
+        let offset=NATIVE_W*NATIVE_H*4;
+        for y in 0..NATIVE_H{for x in 0..NATIVE_W{
+            let i=offset+(y*NATIVE_W+x)*4;
+            atlas[i..i+4].copy_from_slice(&[x as u8,y as u8,17,255]);
+        }}
+        let out=native_invite(&atlas).unwrap();
+        for y in 12..20{for x in (0..8).chain(BUTTON_W-8..BUTTON_W){
+            let sx=if x<8{x}else{NATIVE_W-(BUTTON_W-x)};
+            let i=(y*BUTTON_W+x)*4;
+            assert_eq!(&out[i..i+4],&[17,(y+4) as u8,sx as u8,255]);
+        }}
+        for y in 1..BUTTON_H{
+            assert!(native_invite_row(y)>native_invite_row(y-1));
+            assert!(native_invite_row(y)<NATIVE_H);
+        }
     }
     #[test]fn relocated_invite_preserves_rim_and_exact_destination_bounds(){
         let mut source=vec![0u8;DEC_W*DEC_H*4];

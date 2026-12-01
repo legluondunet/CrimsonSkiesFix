@@ -362,8 +362,8 @@ fn invite_lettering(hovered:bool)->[u32;3]{
     if hovered{[rgb(36,12,4),rgb(255,222,141),rgb(255,128,12)]}
     else{[rgb(65,42,14),rgb(255,244,190),rgb(249,221,141)]}
 }
-// Leave the two pairs of corner rivets and the bevel outside the ink.
-const INVITE_TEXT:Rect=Rect{left:INVITE_LEFT+14,top:INVITE_TOP+2,right:INVITE_RIGHT-14,bottom:INVITE_BOTTOM-2};
+// Leave the native square side tabs and bottom rail outside the ink.
+const INVITE_TEXT:Rect=Rect{left:INVITE_LEFT+14,top:INVITE_TOP+2,right:INVITE_RIGHT-14,bottom:INVITE_BOTTOM-6};
 const INVITE_TEXT_HEIGHT:i32=22;
 const INVITE_TEXT_WIDTH:i32=8;
 const INVITE_FONT_WEIGHT:i32=700;
