@@ -155,7 +155,7 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let pause=if ps{"Options"}else{"Start"};
     draw(rect(336,71,392,91),pause,13,true,LIGHT,true);
     draw(rect(400,71,450,91),"Pause",14,false,GOLD,true);
-    let ls=(if ps{"L STICK"}else{"LS"},t("Pitch / Roll","Tangage / roulis","Nicken / Rollen"),Some(t("Menu: cursor","Menu : curseur","Menü: Zeiger")));
+    let ls=("LS",t("Pitch / Roll","Tangage / roulis","Nicken / Rollen"),Some(t("Menu: cursor","Menu : curseur","Menü: Zeiger")));
     let l3=(if ps{"L3"}else{"LS↓"},t("Cycle rockets","Changer roquettes","Raketen wechseln"),None);
     let dp=("D-PAD",t("Menu cursor","Curseur menu","Menüzeiger"),None);
     let lt=(if ps{"L2"}else{"LT"},t("Fire rockets","Tir roquettes","Raketenfeuer"),None);
@@ -177,7 +177,7 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
         ("",t("Nitro","Nitro","Nitro"),Some(t("Menu: Back","Menu : Retour","Menü: Zurück"))),
         ("",t("Cycle guns","Changer d'arme","Waffen wechseln"),Some(t("Menu: Select","Menu : Valider","Menü: Auswählen"))),
         ("",t("Cycle views","Changer de vue","Ansicht wechseln"),None),
-        (if ps{"R STICK"}else{"RS"},t("Yaw / Throttle","Lacet / gaz","Gieren / Gas"),None),
+        ("RS",t("Yaw / Throttle","Lacet / gaz","Gieren / Gas"),None),
     ];
     for (i,(y,(head,action,menu))) in RIGHT_ROWS.into_iter().zip(right).enumerate(){
         if !head.is_empty(){draw(rect(578,y+3,614,y+23),head,12,true,LIGHT,true);}
