@@ -175,7 +175,7 @@ unsafe fn lettering(dc:H,family:u8,lang:u8)->bool{
     let (south,east)=if ps{(t("Cross","Croix","Kreuz"),t("Circle","Rond","Kreis"))}else{("A","B")};
     draw(rect(216,353,765,369),&format!("{}: {} = {}   {} = {}",t("MENUS","MENUS","MENÜS"),south,t("Select","Valider","Auswählen"),east,t("Back","Retour","Zurück")),12,false,LIGHT,false);
     draw(rect(216,371,765,387),&format!("{}: {} / {} / {} = {}",t("CINEMATICS","CINÉMATIQUES","ZWISCHENSEQUENZEN"),south,east,pause,t("Skip","Passer","Überspringen")),12,false,LIGHT,false);
-    draw(rect(215,392,585,414),t("PRESS ANY KEY OR BUTTON TO RETURN","UNE TOUCHE OU UN BOUTON POUR REVENIR","BELIEBIGE TASTE ZUM SCHLIESSEN"),13,true,GOLD,true);
+    draw(rect(215,392,585,414),t("ESC / ENTER / SPACE OR BUTTON TO RETURN","ÉCHAP / ENTRÉE / ESPACE OU BOUTON","ESC / ENTER / LEERTASTE ODER TASTE"),13,true,GOLD,true);
     ok
 }
 // Read only the original 800x600 private scratch BEFORE drawing our

@@ -353,7 +353,7 @@ impl Flight{
         if !foreground(){
             if self.was_foreground{crate::log("SDL3-FLIGHT: focus lost; neutral and disarmed");}
             self.was_foreground=false;self.armed=false;self.clear_controls();
-            crate::menu_controls_panel::reset_input();
+            crate::menu_controls_panel::suspend_for_focus_loss();
             self.idle_since=None;
             for c in &mut self.candidates{c.activity=Activity::default();}
             publish(&neutral(self.throttle as i32),false,true);return false;
@@ -361,6 +361,7 @@ impl Flight{
         if !self.was_foreground{
             crate::log("SDL3-FLIGHT: focus acquired; waiting for neutral controls");
             self.was_foreground=true;self.armed=false;self.clear_controls();
+            crate::menu_controls_panel::resume_after_focus_gain();
         }
         (self.api.update)();
         let Some((raw,buttons))=self.choose_device(now) else{

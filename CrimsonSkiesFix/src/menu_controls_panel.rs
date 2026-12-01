@@ -106,10 +106,28 @@ pub fn device_removed(){
     FAMILY.store(0,Ordering::Release);
     if let Ok(mut s)=input().lock(){takeover(&mut s);}
 }
-pub fn reset_input(){
+// Losing foreground is not a dismissal. Drop stale input and wait for
+// neutral mouse/pad state, but retain the open page and pause its render
+// watchdog until we have focus again.
+fn suspend_input(s:&mut Input,eligible:bool){
+    if s.open&&eligible{
+        *s=Input{open:true,mouse_block:true,pad_block:true,..Input::default()};
+    }else{
+        close(s,"focus-reset");
+        *s=Input::default();
+    }
+}
+pub fn suspend_for_focus_loss(){
     NATIVE_CURSOR.store(0,Ordering::Release);
     INVITE_HOVER.store(false,Ordering::Release);
-    if let Ok(mut s)=input().lock(){close(&mut s,"focus-reset");*s=Input::default();}
+    let eligible=context();
+    if let Ok(mut s)=input().lock(){suspend_input(&mut s,eligible);}
+}
+fn resume_preview(s:&mut Input,now:Instant){
+    if s.open&&s.present.is_none(){s.present=Some(now);}
+}
+pub fn resume_after_focus_gain(){
+    if let Ok(mut s)=input().lock(){resume_preview(&mut s,Instant::now());}
 }
 fn context()->bool{page_active()&&crate::menu_gos_event::preferences_transaction_active()&&crate::menu_video_probe::legacy_ui_active()}
 fn open_panel(s:&mut Input,reason:&str){
@@ -224,12 +242,17 @@ pub fn mouse_event(buttons:u32,moved:bool,x:i32,y:i32,left_edge:bool)->bool{
 pub fn keyboard_capture()->bool{
     context()&&input().lock().is_ok_and(|mut s|{expire_preview(&mut s,Instant::now());s.open||s.keys.iter().any(|&v|v)})
 }
+// DirectInput DIK codes, not Win32 virtual-key values. Include keypad Enter.
+// Ignore all other keys while the modal owns the native game input queue.
+fn dismissal_key(scan:usize)->bool{matches!(scan,0x01|0x1c|0x39|0x9c)}
+fn keyboard_step(s:&mut Input,scan:usize,pressed:bool){
+    if scan>=s.keys.len(){return;}
+    let edge=pressed&&!s.keys[scan];
+    if s.open||s.keys[scan]{s.keys[scan]=pressed;}
+    if s.open&&edge&&dismissal_key(scan){close(s,"keyboard");}
+}
 pub fn keyboard_event(scan:usize,pressed:bool){
-    if scan>=256{return;}
-    if let Ok(mut s)=input().lock(){
-        s.keys[scan]=pressed;
-        if pressed{close(&mut s,"keyboard");}
-    }
+    if let Ok(mut s)=input().lock(){keyboard_step(&mut s,scan,pressed);}
 }
 pub fn is_open()->bool{context()&&input().lock().is_ok_and(|mut s|{expire_preview(&mut s,Instant::now());s.open})}
 pub fn fail_preview(){if let Ok(mut s)=input().lock(){s.invite_armed=false;close(&mut s,"page-or-render-reset");}}
@@ -870,7 +893,7 @@ impl Painter{
         self.text(rect(38,284,762,300),&menus,13,false,1,LIGHT);
         self.text(rect(38,301,762,317),&movies,13,false,1,LIGHT);
         self.plate(rect(214,319,586,341));
-        self.text(rect(221,319,579,341),tr("PRESS ANY KEY OR BUTTON TO RETURN","UNE TOUCHE OU UN BOUTON POUR REVENIR","BELIEBIGE TASTE ZUM SCHLIESSEN"),13,true,1,LIGHT);
+        self.text(rect(221,319,579,341),tr("ESC / ENTER / SPACE OR BUTTON TO RETURN","ÉCHAP / ENTRÉE / ESPACE OU BOUTON","ESC / ENTER / LEERTASTE ODER TASTE"),13,true,1,LIGHT);
     }
 }
 unsafe fn cached_panel(dc:H,family:u8)->bool{
@@ -899,7 +922,7 @@ unsafe fn cached_panel(dc:H,family:u8)->bool{
 pub unsafe fn draw(dc:H,view:Rect)->bool{
     if dc.is_null()||!eligible(view){return false;}
     let saved=SaveDC(dc);if saved==0{return false;}
-    if !foreground(){fail_preview();}
+    if foreground(){resume_after_focus_gain();}else{suspend_for_focus_loss();}
     let shown=is_open();
     let family=display_family();
     let mut p=Painter{dc,ok:true};
@@ -1229,6 +1252,38 @@ mod tests{
         assert_eq!(s.buttons,8);assert!(s.axis);
         assert!(!pad_step(&mut s,8,true,false,true));
         assert!(!s.open);
+    }
+    #[test]fn only_escape_enter_and_space_dismiss_the_modal(){
+        for scan in 0..256{
+            let mut s=Input::default();
+            open_panel(&mut s,"test");
+            keyboard_step(&mut s,scan,true);
+            assert_eq!(s.open,!dismissal_key(scan),"scan={scan:#x}");
+            assert!(s.keys[scan]);
+            keyboard_step(&mut s,scan,false);
+            assert!(!s.keys[scan]);
+        }
+        for scan in [0x01,0x1c,0x39,0x9c]{assert!(dismissal_key(scan));}
+        for scan in [0xb7,0x58,0x0f,0x38,0xb8,0x2a,0x36,0xdb,0xdc]{assert!(!dismissal_key(scan));}
+        assert!(!dismissal_key(256));
+    }
+    #[test]fn focus_roundtrip_keeps_panel_open_and_restarts_watchdog(){
+        let mut s=Input::default();
+        open_panel(&mut s,"test");
+        s.keys[0x38]=true;s.invite_armed=true;
+        let t=s.present.unwrap();
+        suspend_input(&mut s,true);
+        assert!(s.open&&s.present.is_none()&&s.mouse_block&&s.pad_block);
+        assert!(!s.invite_armed&&s.keys.iter().all(|&k|!k));
+        expire_preview(&mut s,t+Duration::from_secs(60));assert!(s.open);
+        resume_preview(&mut s,t+Duration::from_secs(60));
+        expire_preview(&mut s,t+Duration::from_secs(61));assert!(s.open);
+        // Ignore mouse held across the focus transition until release.
+        assert!(mouse_step(&mut s,0x80,false,false));assert!(s.open);
+        assert!(mouse_step(&mut s,0,false,false));assert!(s.open);
+        assert!(mouse_step(&mut s,0x80,false,false));assert!(!s.open);
+        open_panel(&mut s,"test");
+        suspend_input(&mut s,false);assert!(!s.open);
     }
     #[test]fn stale_modal_expires_even_without_active_gamepad(){
         let mut s=Input::default();
