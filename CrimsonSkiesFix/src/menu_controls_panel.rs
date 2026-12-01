@@ -380,9 +380,9 @@ enum InviteState{Normal,Hover,Pressed}
 fn invite_face(state:InviteState,row:u32,last:u32)->u32{
     let t=row.min(last)*100/last.max(1);
     let stops=match state{
-        InviteState::Normal=>[rgb(255,244,181),rgb(255,225,129),rgb(242,203,100),rgb(202,145,54),rgb(158,99,27)],
-        InviteState::Hover=>[rgb(255,213,122),rgb(255,170,54),rgb(255,123,12),rgb(231,60,5),rgb(172,18,2)],
-        InviteState::Pressed=>[rgb(255,126,69),rgb(252,71,26),rgb(232,35,12),rgb(193,16,5),rgb(141,6,2)],
+        InviteState::Normal=>[rgb(255,250,205),rgb(255,238,167),rgb(255,222,133),rgb(247,199,99),rgb(224,166,63)],
+        InviteState::Hover=>[rgb(255,209,111),rgb(255,170,52),rgb(255,130,16),rgb(252,67,5),rgb(221,23,4)],
+        InviteState::Pressed=>[rgb(255,119,62),rgb(255,75,29),rgb(255,40,13),rgb(230,19,6),rgb(195,8,2)],
     };
     let positions=[0,25,50,75,100];
     for i in 0..4{
@@ -414,7 +414,9 @@ fn fit_invite_mask(source:&[u8],sw:usize,w:usize,h:usize)->Option<Vec<u8>>{
     }}
     if left>=right||left==0||right==sw{return None;}
     let span=right-left;
-    let fitted=((span*84+50)/100).max(1).min(w-2*INVITE_INK_MARGIN);
+    // Only modest condensation on short labels; the actual safe ink width
+    // remains the hard limit for long localized strings.
+    let fitted=((span*94+50)/100).max(1).min(w-2*INVITE_INK_MARGIN);
     let offset=(w-fitted)/2;
     let mut out=vec![0u8;w.checked_mul(h)?.checked_mul(4)?];
     for y in 0..h{for x in 0..fitted{
@@ -430,6 +432,9 @@ fn fit_invite_mask(source:&[u8],sw:usize,w:usize,h:usize)->Option<Vec<u8>>{
     }}
     Some(out)
 }
+// Counteract the darkening of thin strokes after horizontal area filtering.
+// Preserve transparent and opaque endpoints; increase mid-coverage only.
+fn face_coverage(a:u32)->u32{a+(a*(255-a)+255)/510}
 fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
     if w==0||h==0||w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(pixels.len()){return false;}
     let mask:Vec<u8>=pixels.chunks_exact(4).map(|p|((u16::from(p[0])+u16::from(p[1])+u16::from(p[2])+1)/3) as u8).collect();
@@ -449,10 +454,10 @@ fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
             if dist<=4{dirt=dirt.max(at(dx,dy-1)*(5-dist as u32)/5);}
         }}
         let grain=((x as u32).wrapping_mul(73)^(y as u32).wrapping_mul(151)^((x*y) as u32).wrapping_mul(19))%43;
-        let grime=dirt*(116+grain)/255;
+        let grime=dirt*(145+grain)/255;
         let mut shadow=0u32;
         for dy in -1..=1{for dx in -1..=1{
-            shadow=shadow.max(at(dx-1,dy-2)*if dx==0&&dy==0{230}else{150}/255);
+            shadow=shadow.max(at(dx-1,dy-2)*if dx==0&&dy==0{245}else{175}/255);
         }}
         let center=at(0,0);
         let outline=(at(-1,0).max(at(1,0))*95/255).max(at(0,-1).max(at(0,1))*155/255);
@@ -463,7 +468,7 @@ fn shade_invite_mask(pixels:&mut [u8],w:usize,h:usize,state:InviteState)->bool{
         layer(dst,rgb(20,10,3),shadow);
         layer(dst,rgb(42,19,4),outline);
         layer(dst,match state{InviteState::Pressed=>rgb(246,113,62),_=>rgb(255,226,147)},highlight);
-        layer(dst,invite_face(state,y.saturating_sub(first) as u32,(last-first) as u32),center);
+        layer(dst,invite_face(state,y.saturating_sub(first) as u32,(last-first) as u32),face_coverage(center));
     }}
     true
 }
@@ -1008,7 +1013,7 @@ mod tests{
                 source[i..i+3].fill(255);
             }}
             let result=fit_invite_mask(&source,sw,w,h).unwrap();
-            let expected=((span*84+50)/100).max(1).min(w-2*INVITE_INK_MARGIN);
+            let expected=((span*94+50)/100).max(1).min(w-2*INVITE_INK_MARGIN);
             let start=(w-expected)/2;
             for y in 0..h{for x in 0..w{
                 let i=(y*w+x)*4;
@@ -1025,10 +1030,20 @@ mod tests{
         assert!(fit_invite_mask(&[255;4],1,180,1).is_none());
         assert!(fit_invite_mask(&[0;4],384,180,21).is_none());
     }
+    #[test]fn invite_face_coverage_keeps_edges_and_boosts_thin_strokes(){
+        assert_eq!(face_coverage(0),0);
+        assert_eq!(face_coverage(255),255);
+        assert!(face_coverage(128)>128);
+        for a in 1..=255{
+            assert!(face_coverage(a)>=a&&face_coverage(a)<=255);
+            assert!(face_coverage(a)>=face_coverage(a-1));
+        }
+    }
     #[test]fn invite_gradient_and_patina_preserve_premultiplication(){
-        assert_eq!(invite_face(InviteState::Hover,0,20),rgb(255,213,122));
-        assert_eq!(invite_face(InviteState::Hover,10,20),rgb(255,123,12));
-        assert_eq!(invite_face(InviteState::Hover,20,20),rgb(172,18,2));
+        assert_eq!(invite_face(InviteState::Hover,0,20),rgb(255,209,111));
+        assert_eq!(invite_face(InviteState::Hover,10,20),rgb(255,130,16));
+        assert_eq!(invite_face(InviteState::Hover,20,20),rgb(221,23,4));
+        assert_eq!(invite_face(InviteState::Normal,20,20),rgb(224,166,63));
         for state in [InviteState::Normal,InviteState::Hover,InviteState::Pressed]{
             let (w,h)=(20,15);
             let mut pixels=vec![0u8;w*h*4];
