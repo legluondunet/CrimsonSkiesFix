@@ -4,7 +4,7 @@
 
 CrimsonSkiesFix is a standalone Windows x86 installer, launcher and open-source compatibility patch for the original PC game. A single `CrimsonSkiesFix.exe` prepares the game, installs the integrated compatibility patch and launches Crimson Skies 1.02.
 
-**Development documentation for 1.1 (not yet released).** The current stable release is [1.0](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.0), which has different installation requirements; see its [version-specific README](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/README.md).
+**Development documentation for 1.2.0-rc.1 (release candidate, not yet published).** The current stable release is [1.0](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.0), which has different installation requirements; see its [version-specific README](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/README.md).
 
 [Project downloads](https://github.com/legluondunet/CrimsonSkiesFix/releases) · [Report a problem](https://github.com/legluondunet/CrimsonSkiesFix/issues)
 
@@ -16,6 +16,8 @@ CrimsonSkiesFix is a standalone Windows x86 installer, launcher and open-source 
 - **Original 4:3 menus and videos**, with an optional 4:3 gameplay mode and black sidebars.
 - **FPS limiting** (60 FPS by default), focus/Alt-Tab handling and display startup fixes.
 - **Simplified video options**, removing the old graphics selector and preventing incompatible in-game Graphics/Resolution changes.
+- **SDL3 gamepad support**, automatic selection, hot-plug, menu navigation, fixed flight controls and localized Xbox/PlayStation diagrams.
+- **Native DirectInput fallback** for flight sticks and unmapped devices, with keyboard and mouse retained.
 - **Integrated compatibility DLL**, version signature in the main menu and separate installer/game logs.
 - **Common Windows/Wine implementation**, including a targeted Wine-only ROFFILE.DLL compatibility fix.
 
@@ -33,7 +35,7 @@ Put `CrimsonSkiesFix.exe` and **one supported original game CD image** in the sa
 | French, 1.02 | `C_SKIES_FR_001` | No |
 | English (Europe), 1.02 | `C_SKIES_DISC_002` | No |
 
-The installer identifies supported media by the exact paths, sizes and SHA-256 hashes of the files inside the CD, not the image filename. **You do not need to determine your CD version yourself.** If the update is required, the launcher identifies your edition and explains what to do in the terminal and installer log. No separately supplied decrypted game executable is required in 1.1.
+The installer identifies supported media by the exact paths, sizes and SHA-256 hashes of the files inside the CD, not the image filename. **You do not need to determine your CD version yourself.** If the update is required, the launcher identifies your edition and explains what to do in the terminal and installer log. No separately supplied decrypted game executable is required for these supported installation paths.
 
 ### Official 1.02 update
 
@@ -77,7 +79,7 @@ A supported ISO can replace the CUE/BIN pair. The CUE must reference the actual 
 
 ## Install on Windows
 
-1. Obtain the 1.1 launcher from the [project downloads page](https://github.com/legluondunet/CrimsonSkiesFix/releases) when released; these instructions do not apply to the existing 1.0 launcher.
+1. Obtain the 1.2 launcher from the [project downloads page](https://github.com/legluondunet/CrimsonSkiesFix/releases) when released; these instructions do not apply to the existing 1.0 launcher.
 2. Create a writable directory, such as `C:\Games\CrimsonSkies\`. Put the launcher and the required external files there.
 3. Run `CrimsonSkiesFix.exe`. If an update is required, follow the instructions in the terminal. It authenticates the sources, installs the game and integrated patch, and launches Crimson Skies.
 4. For future sessions, run **the same launcher**. The CD image and updater are no longer needed for an installation that verifies successfully; keep them available in case a full repair becomes necessary.
@@ -159,7 +161,7 @@ CrimsonSkies/
     └── SavedGames/
 ```
 
-Use a separate directory for a fresh 1.1 installation rather than expecting automatic migration of an older layout.
+Use a separate directory for a fresh 1.2 installation rather than expecting automatic migration of an older layout.
 
 The protected CD executable is preserved as `CRIMSON.EXE.protected.bak`. The repair workflow preserves player saves, custom planes and the active INI, and retains the former installation as a backup.
 
@@ -170,6 +172,9 @@ The generated `CrimsonSkiesFix.ini` contains these basic settings:
 AspectRatio=auto
 FPSLimit=60
 
+[Controls]
+InputMode=auto
+
 [Debug]
 Log=0
 ```
@@ -177,6 +182,18 @@ Log=0
 Set `AspectRatio=4:3` for 4:3 gameplay with black sidebars. An existing custom INI is not overwritten.
 
 The installer-managed `docs/build-info.txt` records the build version, source commit, bundled DLL SHA-256 and (in the five-edition candidate) the two Cargo lockfile SHA-256 hashes and third-party notice SHA-256. Verified launches restore missing or changed launcher-managed notices without requiring the CD. Existing player configuration and matching documents are left unchanged. Candidate packages include exact source and build-recipe references in `SOURCE-INFO.txt`.
+
+## Gamepads and flight sticks
+
+With the default `InputMode=auto`, the launcher uses SDL3 for mapped gamepads (or waits for a gamepad when none is connected). If the startup inventory contains an unsupported or unmapped device, such as a flight stick, the game retains its native input backend. The backend is chosen at startup; changing it requires restarting the game.
+
+- `InputMode=auto` — recommended automatic detection.
+- `InputMode=sdl3` — force the SDL3 gamepad backend.
+- `InputMode=native` — retain original input without SDL3 joystick hooks.
+
+In SDL3 mode, use a connected gamepad after releasing its controls to select it. When another gamepad is used, the previous gamepad must be neutral for at least 350 ms before the new action can select the other device. No Start-button activation or manual mapping utility is required. The left stick/D-pad moves the menu cursor; A/Cross clicks and B/Circle requests Escape. The Controls screen shows a localized diagram of the detected Xbox or PlayStation layout. Use the displayed flight mappings; keyboard and mouse remain available.
+
+One intermittent Xbox 360 activation failure was observed under Wine and cleared after reconnecting the controller; a later run succeeded without reconnection. Its cause is not established. If it recurs, enable `[Debug] Log=1` and report the runtime log; it includes SDL3 selection diagnostics. These diagnostics are off by default.
 
 ## Commands
 
@@ -199,6 +216,6 @@ CrimsonSkiesFix is designed for the **original Crimson Skies (2000) PC game** on
 
 ## License
 
-CrimsonSkiesFix is licensed under **GPL-3.0-or-later** ([source license](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/LICENSE)). The GPL covers the project code, not Microsoft game files. Candidate CI collects dependency license texts into `THIRD-PARTY-NOTICES.txt`, also installed under `docs/`. Local developer builds without generated notices are not distribution-ready. The launcher does not bundle the original game, CD images, the official updater or a decrypted game executable. The official update remains a separate Microsoft file; hosting it separately requires applicable redistribution permission.
+CrimsonSkiesFix is licensed under **GPL-3.0-or-later** ([source license](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/LICENSE)). The GPL covers the project code, not Microsoft game files. Candidate CI collects dependency license texts into `THIRD-PARTY-NOTICES.txt`, also installed under `docs/`. SDL3 3.4.18 is bundled as a separately licensed x86 DLL; its zlib license is included in the archive and installed documentation. Local developer builds without generated notices are not distribution-ready. The launcher does not bundle the original game, CD images, the official updater or a decrypted game executable. The official update remains a separate Microsoft file; hosting it separately requires applicable redistribution permission.
 
 legluondunet assisted by ChatGPT (OpenAI)

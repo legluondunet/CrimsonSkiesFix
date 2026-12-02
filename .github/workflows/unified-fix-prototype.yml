@@ -207,7 +207,7 @@ jobs:
           if($env:CONTROLS_ART_MODE -ne 'embedded'){throw 'Missing approved embedded controller artwork'}
           python tools/append_controls_art.py --verify-embedded $exe assets/controls/controls-art.pack
           if($LASTEXITCODE -ne 0){throw 'Embedded controls art absent or invalid'}
-          Copy-Item installer/README-native-usde.md 'unified-dist/README-EXPERIMENTAL.md'
+          Copy-Item ../README.md 'unified-dist/README-EXPERIMENTAL.md'
           Copy-Item $env:CRIMSONSKIESFIX_NOTICES_FILE 'unified-dist/THIRD-PARTY-NOTICES.txt'
           Copy-Item ../LICENSE 'unified-dist/LICENSE'
           Copy-Item installer/third_party/SDL3-LICENSE.txt 'unified-dist/SDL3-LICENSE.txt'

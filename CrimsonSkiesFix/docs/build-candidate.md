@@ -10,8 +10,8 @@ private owner-only embedded data.
 ## Environment
 
 Use Windows with the x86 MSVC Rust target and linker, Git, PowerShell and
-Python 3. Use the Rust version recorded in SOURCE-INFO.txt (full toolchain
-and runner metadata are in the dependency-inventory artifact).
+Python 3. Use the Rust version recorded in SOURCE-INFO.txt (additional toolchain
+and runner metadata are recorded in the CI log).
 In a clean checkout, select the recorded commit, then enter CrimsonSkiesFix/
 within the repository. The command below assumes PowerShell.
 
@@ -48,4 +48,4 @@ complete that review.
 
 ## Frozen controls artwork (dev.15 onward)
 
-Import the original generated assets under `CrimsonSkiesFix/assets/controls/` at repository root. `controls-art.pack` must be exactly 1824417 bytes, SHA-256 `04d9d242b0bb6b0f4de14b39adb37e368deb24351649ede2745490830e154aba`. It contains three 1600x840 BGRA images. Run `python tools/append_controls_art.py --verify-pack assets/controls/controls-art.pack` from CrimsonSkiesFix/. Set `$env:CRIMSONSKIESFIX_REQUIRE_CONTROLS_ART = '1'` before building runtime for a complete candidate. The runtime embeds the exact bytes; no post-build overlay is required. Verify final EXE with `python tools/append_controls_art.py --verify-embedded installer/target/i686-pc-windows-msvc/release/CrimsonSkiesFix.exe assets/controls/controls-art.pack`. CI refuses to compile if the approved pack is missing or does not match the frozen SHA-256. Source inputs and generation script accompany the pack. Original game textures are read at runtime and never committed.
+The generated assets are tracked under `CrimsonSkiesFix/assets/controls/` at repository root. `controls-art.pack` must be exactly 1824417 bytes, SHA-256 `04d9d242b0bb6b0f4de14b39adb37e368deb24351649ede2745490830e154aba`. It contains three 1600x840 BGRA images. Run `python tools/append_controls_art.py --verify-pack assets/controls/controls-art.pack` from CrimsonSkiesFix/. Set `$env:CRIMSONSKIESFIX_REQUIRE_CONTROLS_ART = '1'` before building runtime for a complete candidate. The runtime embeds the exact bytes; no post-build overlay is required. Verify final EXE with `python tools/append_controls_art.py --verify-embedded installer/target/i686-pc-windows-msvc/release/CrimsonSkiesFix.exe assets/controls/controls-art.pack`. CI refuses to compile if the approved pack is missing or does not match the frozen SHA-256. Source inputs and generation script accompany the pack. Original game textures are read at runtime and never committed.
