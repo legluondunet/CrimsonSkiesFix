@@ -4,7 +4,11 @@
 
 CrimsonSkiesFix is a standalone Windows x86 installer, launcher and open-source compatibility patch for the original PC game. A single `CrimsonSkiesFix.exe` prepares the game, installs the integrated compatibility patch and launches Crimson Skies 1.02.
 
-**Documentation for 1.2.0 (final build preparation; publication pending).** The current stable release is [1.0](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.0), which has different installation requirements; see its [version-specific README](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/README.md).
+**Current stable release: [CrimsonSkiesFix 1.2.0](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.2).**
+
+[**Download CrimsonSkiesFix 1.2.0 (ZIP)**](https://github.com/legluondunet/CrimsonSkiesFix/releases/download/v1.2/CrimsonSkiesFix-1.2.0.zip)
+
+The previous [1.0 release](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.0) remains available with its own [installation instructions](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/README.md).
 
 [Project downloads](https://github.com/legluondunet/CrimsonSkiesFix/releases) · [Report a problem](https://github.com/legluondunet/CrimsonSkiesFix/issues)
 
@@ -79,7 +83,7 @@ A supported ISO can replace the CUE/BIN pair. The CUE must reference the actual 
 
 ## Install on Windows
 
-1. Obtain the 1.2 launcher from the [project downloads page](https://github.com/legluondunet/CrimsonSkiesFix/releases) when released; these instructions do not apply to the existing 1.0 launcher.
+1. Download and extract [CrimsonSkiesFix 1.2.0](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.2). These instructions apply to version 1.2, not the older 1.0 launcher.
 2. Create a writable directory, such as `C:\Games\CrimsonSkies\`. Put the launcher and the required external files there.
 3. Run `CrimsonSkiesFix.exe`. If an update is required, follow the instructions in the terminal. It authenticates the sources, installs the game and integrated patch, and launches Crimson Skies.
 4. For future sessions, run **the same launcher**. The CD image and updater are no longer needed for an installation that verifies successfully; keep them available in case a full repair becomes necessary.
@@ -181,7 +185,7 @@ Log=0
 
 Set `AspectRatio=4:3` for 4:3 gameplay with black sidebars. An existing custom INI is not overwritten.
 
-The installer-managed `docs/build-info.txt` records the build version, source commit, bundled DLL SHA-256 and (in the five-edition candidate) the two Cargo lockfile SHA-256 hashes and third-party notice SHA-256. Verified launches restore missing or changed launcher-managed notices without requiring the CD. Existing player configuration and matching documents are left unchanged. Candidate packages include exact source and build-recipe references in `SOURCE-INFO.txt`.
+The installer-managed `docs/build-info.txt` records the build version, source commit, bundled DLL SHA-256 and the two Cargo lockfile SHA-256 hashes and third-party notice SHA-256. Verified launches restore missing or changed launcher-managed notices without requiring the CD. Existing player configuration and matching documents are left unchanged. Release packages include exact source and build-recipe references in `SOURCE-INFO.txt`.
 
 ## Gamepads and flight sticks
 
@@ -216,10 +220,10 @@ CrimsonSkiesFix is designed for the **original Crimson Skies (2000) PC game** on
 
 ### Validation scope
 
-The 1.2.0-rc.1 candidate passed automated Windows x86 and Wine32 tests and real-game tests on Wine 11.19 with logging enabled and disabled. A final manual native Windows test was waived because a Windows computer was not available. Earlier native Windows tests and synthetic CI do not establish full native Windows gameplay coverage for 1.2.0. Multiplayer and every controller model are not exhaustively tested.
+The final 1.2.0 build passed 404 runtime and 90 installer tests and Windows x86/Wine32 automated smoke tests. The 1.2.0-rc.1 candidate passed real-game tests on Wine 11.19 with logging enabled and disabled; the maintainer subsequently accepted the published 1.2.0 release. A final manual native Windows test was waived because a Windows computer was not available. Earlier native Windows tests and synthetic CI do not establish full native Windows gameplay coverage for 1.2.0. Multiplayer and every controller model are not exhaustively tested.
 
 ## License
 
-CrimsonSkiesFix is licensed under **GPL-3.0-or-later** ([source license](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/LICENSE)). The GPL covers the project code, not Microsoft game files. Candidate CI collects dependency license texts into `THIRD-PARTY-NOTICES.txt`, also installed under `docs/`. SDL3 3.4.18 is bundled as a separately licensed x86 DLL; its zlib license is included in the archive and installed documentation. Local developer builds without generated notices are not distribution-ready. The launcher does not bundle the original game, CD images, the official updater or a decrypted game executable. The official update remains a separate Microsoft file; hosting it separately requires applicable redistribution permission.
+CrimsonSkiesFix is licensed under **GPL-3.0-or-later** ([source license](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/LICENSE)). The GPL covers the project code, not Microsoft game files. Build CI collects dependency license texts into `THIRD-PARTY-NOTICES.txt`, also installed under `docs/`. SDL3 3.4.18 is bundled as a separately licensed x86 DLL; its zlib license is included in the archive and installed documentation. Local developer builds without generated notices are not distribution-ready. The launcher does not bundle the original game, CD images, the official updater or a decrypted game executable. The official update remains a separate Microsoft file; hosting it separately requires applicable redistribution permission.
 
-legluondunet assisted by ChatGPT (OpenAI)
+Developed by legluondunet with ChatGPT (OpenAI).

@@ -1,0 +1,3 @@
+# 1.2 post-release maintenance
+
+Published v1.2 points to the exact compiled source 03eeabe3147e8727aad5953d94ad54cd32b821f4. The publication workflow is preserved at commit 61533cfa0ebcb2cd8d906999e806d0e7e2e74802. Historical v1.0 and WinMM workflows remain retrievable from the v1.2 source tag and Git history; retired from active main only. Keep the unified build workflow and existing maintenance workflows. No release files, tags, run history or research archives removed in this commit. Future fixes should be limited to reproducible issues unless the maintainer explicitly approves a new feature.
