@@ -98,6 +98,8 @@ jobs:
           $notices=Join-Path $env:RUNNER_TEMP 'CrimsonSkiesFix-THIRD-PARTY-NOTICES.txt'
           python installer/tools/collect_dependency_notices.py --metadata $runtimeMeta $installerMeta --output $notices
           if($LASTEXITCODE -ne 0){throw 'Dependency notice collection failed'}
+          $noticeText=Get-Content -Raw $notices
+          if(!$noticeText.Contains('--- THIRD_PARTY_NOTICES.md ---') -or !$noticeText.Contains('Copyright (c) 2026 thehack904')){throw 'Missing pinned Git dependency MIT attribution'}
           "CRIMSONSKIESFIX_NOTICES_FILE=$notices" | Add-Content -Encoding utf8 $env:GITHUB_ENV
           foreach($item in @(@{Name='runtime-unified';Data=$runtime},@{Name='installer';Data=$installer})){
             $meta=($item.Data -join "`n") | ConvertFrom-Json
@@ -207,7 +209,7 @@ jobs:
           if($env:CONTROLS_ART_MODE -ne 'embedded'){throw 'Missing approved embedded controller artwork'}
           python tools/append_controls_art.py --verify-embedded $exe assets/controls/controls-art.pack
           if($LASTEXITCODE -ne 0){throw 'Embedded controls art absent or invalid'}
-          Copy-Item ../README.md 'unified-dist/README-EXPERIMENTAL.md'
+          Copy-Item ../README.md 'unified-dist/README.md'
           Copy-Item $env:CRIMSONSKIESFIX_NOTICES_FILE 'unified-dist/THIRD-PARTY-NOTICES.txt'
           Copy-Item ../LICENSE 'unified-dist/LICENSE'
           Copy-Item installer/third_party/SDL3-LICENSE.txt 'unified-dist/SDL3-LICENSE.txt'
@@ -240,7 +242,7 @@ jobs:
             throw 'Launcher must be an x86 PE32 EXE, not a DLL'
           }
           $files=@(Get-ChildItem 'unified-dist' -File -Recurse | ForEach-Object {$_.FullName.Substring((Resolve-Path 'unified-dist').Path.Length+1)})
-          $expected=@('CrimsonSkiesFix.exe','CrimsonSkiesFix.sha256','README-EXPERIMENTAL.md','THIRD-PARTY-NOTICES.txt','LICENSE','SOURCE-INFO.txt','SDL3-LICENSE.txt')
+          $expected=@('CrimsonSkiesFix.exe','CrimsonSkiesFix.sha256','README.md','THIRD-PARTY-NOTICES.txt','LICENSE','SOURCE-INFO.txt','SDL3-LICENSE.txt')
           if(Compare-Object $files $expected){throw 'Unexpected test artifact contents'}
           Write-Host "CANDIDATE-PACKAGE PASS: single x86 launcher, hash and instructions; commit $env:CRIMSONSKIESFIX_COMMIT"
       - name: Check that dependency locks stayed unchanged

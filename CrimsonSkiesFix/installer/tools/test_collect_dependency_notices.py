@@ -14,6 +14,8 @@ class NoticesTest(unittest.TestCase):
             (pkg / "Cargo.toml").write_text("", encoding="utf-8")
             (pkg / "LICENSE-MIT").write_text("Copyright Example", encoding="utf-8")
             (pkg / "NOTICE").write_text("Notice Example", encoding="utf-8")
+            (pkg / "THIRD_PARTY_NOTICES.md").write_text("Upstream MIT attribution", encoding="utf-8")
+            (pkg / "third-party-licenses.txt").write_text("Additional license", encoding="utf-8")
             (pkg / "game.bin").write_bytes(b"not a notice")
             entry = {"name": "example", "version": "1.0", "source": "registry+example",
                      "manifest_path": str(pkg / "Cargo.toml"), "license": "MIT"}
@@ -23,6 +25,9 @@ class NoticesTest(unittest.TestCase):
             self.assertEqual(result.count("example 1.0"), 1)
             self.assertIn("Copyright Example", result)
             self.assertIn("Notice Example", result)
+            self.assertIn("--- THIRD_PARTY_NOTICES.md ---", result)
+            self.assertIn("Upstream MIT attribution", result)
+            self.assertIn("Additional license", result)
             self.assertNotIn("game.bin", result)
             (pkg / "LICENSE-MIT").unlink()
             with self.assertRaises(ValueError):

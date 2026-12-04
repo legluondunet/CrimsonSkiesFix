@@ -4,7 +4,7 @@
 
 CrimsonSkiesFix is a standalone Windows x86 installer, launcher and open-source compatibility patch for the original PC game. A single `CrimsonSkiesFix.exe` prepares the game, installs the integrated compatibility patch and launches Crimson Skies 1.02.
 
-**Development documentation for 1.2.0-rc.1 (release candidate, not yet published).** The current stable release is [1.0](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.0), which has different installation requirements; see its [version-specific README](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/README.md).
+**Documentation for 1.2.0 (final build preparation; publication pending).** The current stable release is [1.0](https://github.com/legluondunet/CrimsonSkiesFix/releases/tag/v1.0), which has different installation requirements; see its [version-specific README](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/README.md).
 
 [Project downloads](https://github.com/legluondunet/CrimsonSkiesFix/releases) · [Report a problem](https://github.com/legluondunet/CrimsonSkiesFix/issues)
 
@@ -165,7 +165,7 @@ Use a separate directory for a fresh 1.2 installation rather than expecting auto
 
 The protected CD executable is preserved as `CRIMSON.EXE.protected.bak`. The repair workflow preserves player saves, custom planes and the active INI, and retains the former installation as a backup.
 
-The generated `CrimsonSkiesFix.ini` contains these basic settings:
+The generated `CrimsonSkiesFix.ini` contains these basic settings (first-run diagnostics may temporarily enable logging):
 
 ```ini
 [Graphics]
@@ -213,6 +213,10 @@ One intermittent Xbox 360 activation failure was observed under Wine and cleared
 ## Compatibility
 
 CrimsonSkiesFix is designed for the **original Crimson Skies (2000) PC game** on Windows and Wine/Proton. The Xbox edition and unrelated re-releases are not supported.
+
+### Validation scope
+
+The 1.2.0-rc.1 candidate passed automated Windows x86 and Wine32 tests and real-game tests on Wine 11.19 with logging enabled and disabled. A final manual native Windows test was waived because a Windows computer was not available. Earlier native Windows tests and synthetic CI do not establish full native Windows gameplay coverage for 1.2.0. Multiplayer and every controller model are not exhaustively tested.
 
 ## License
 

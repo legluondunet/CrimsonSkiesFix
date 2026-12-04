@@ -14,7 +14,7 @@
 
 ## Validation
 
-The previous development head 00dd28b passed Windows x86 and synthetic Wine32 CI (run 46759872548). Real Wine 11.19 tests confirmed embedded artwork, both controller families, automatic selection and menu dismissal. One earlier intermittent Xbox activation problem cleared on reconnect; its cause remains unknown. No change to the selection algorithm in this RC. The release candidate still requires its own CI and real-game tests on Windows and Wine with Log=0, flight and throttle, hot-plug and focus changes.
+The previous development head 00dd28b passed Windows x86 and synthetic Wine32 CI (run 46759872548). Real Wine 11.19 tests confirmed embedded artwork, both controller families, automatic selection and menu dismissal. One earlier intermittent Xbox activation problem cleared on reconnect; its cause remains unknown. No change to the selection algorithm in this RC. RC1 6cd75d0 passed 404 runtime and 90 installer tests, Windows x86 and Wine32 CI (46841736933). Owner real-game Wine Log=1 evidence 20261204-221830 confirms flight, throttle and DS4 disconnect/Xbox takeover. Owner reported all checks OK with Log=0, including the requested Alt-Tab. Final manual Windows test waived by owner due to unavailable hardware; no exact RC1 native Windows gameplay claim. Final 1.2.0 build changes version, documentation and notice collection only; final CI remains required.
 
 ## Distribution gates
 

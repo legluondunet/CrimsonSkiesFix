@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-NOTICE_NAME = re.compile(r"^(licen[cs]e|copying|copyright|notice|authors)(?:$|[-_. ])", re.I)
+NOTICE_NAME = re.compile(r"^(licen[cs]e|copying|copyright|notice|authors|third[-_. ]?party[-_. ]?(?:notices?|licen[cs]es?))(?:$|[-_. ])", re.I)
 
 
 def collect(metadata_files):
