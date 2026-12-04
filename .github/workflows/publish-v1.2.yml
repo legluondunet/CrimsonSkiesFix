@@ -1,0 +1,107 @@
+name: Publish CrimsonSkiesFix 1.2
+
+# Publish the already tested artifact, never rebuild it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v1.2.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-crimsonskiesfix-v1.2
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'legluondunet/CrimsonSkiesFix' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_COMMIT: 03eeabe3147e8727aad5953d94ad54cd32b821f4
+      BUILD_RUN: '47439845656'
+      ARTIFACT_ID: '15897086157'
+      ZIP_SHA256: f69e1355a160fee4d46060bce797e39270a875aa06c32ea536535ceae4669421
+      EXE_SHA256: 801a45a2e267ff0fde0b7614aef332b3430bc405fd8101553686ef06b2cae2e0
+      NOTICES_SHA256: e3c1be25b9352e573a584d410a90bbb561343ea12808375c456ee36aea1d0f41
+      TAG: v1.2
+    steps:
+      - name: Check out publication instructions
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify successful build and exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" > "$RUNNER_TEMP/build.json"
+          jq -e --arg sha "$BUILD_COMMIT" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' "$RUNNER_TEMP/build.json"
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" > "$RUNNER_TEMP/artifact.json"
+          jq -e --arg sha "$BUILD_COMMIT" --arg digest "sha256:$ZIP_SHA256" --arg run "$BUILD_RUN" '.expired == false and .name == "CrimsonSkiesFix-UNIFIED-X86-TEST-ONLY" and .digest == $digest and .workflow_run.head_sha == $sha and (.workflow_run.id | tostring) == $run' "$RUNNER_TEMP/artifact.json"
+          gh api "repos/$GH_REPO/compare/$BUILD_COMMIT...main" --jq .status | grep -Ex 'ahead|identical'
+          gh api repos/legluondunet/unsafedisk/git/ref/heads/dependency/crimsonskiesfix-1.1 --jq .object.sha | grep -Fx a869653e85f3786fdb82f9f9856d7b14bd25d585
+      - name: Download and independently verify release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/CrimsonSkiesFix-1.2.0.zip"
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > "$archive"
+          echo "$ZIP_SHA256  $archive" | sha256sum --check
+          python3 - "$archive" <<'PY'
+          import hashlib, os, struct, sys, zipfile
+          def sha(b):
+              return hashlib.sha256(b).hexdigest()
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              expected = {'CrimsonSkiesFix.exe','CrimsonSkiesFix.sha256','LICENSE','README.md','SDL3-LICENSE.txt','SOURCE-INFO.txt','THIRD-PARTY-NOTICES.txt'}
+              assert len(z.namelist()) == len(expected) and set(z.namelist()) == expected
+              assert z.testzip() is None
+              exe = z.read('CrimsonSkiesFix.exe')
+              assert sha(exe) == os.environ['EXE_SHA256']
+              assert z.read('CrimsonSkiesFix.sha256').decode().strip() == 'SHA256=' + sha(exe)
+              pe = struct.unpack_from('<I', exe, 60)[0]
+              assert exe[:2] == b'MZ' and exe[pe:pe+4] == b'PE\x00\x00'
+              assert struct.unpack_from('<H', exe, pe+4)[0] == 0x14c
+              assert struct.unpack_from('<H', exe, pe+24)[0] == 0x10b
+              assert not (struct.unpack_from('<H', exe, pe+22)[0] & 0x2000)
+              notices = z.read('THIRD-PARTY-NOTICES.txt')
+              assert sha(notices) == os.environ['NOTICES_SHA256'] and notices in exe
+              assert b'Copyright (c) 2026 thehack904' in notices
+              assert b'Sam Lantinga' in z.read('SDL3-LICENSE.txt')
+              assert ('Source=https://github.com/' + os.environ['GH_REPO'] + '/tree/' + os.environ['BUILD_COMMIT']) in z.read('SOURCE-INFO.txt').decode('utf-8-sig')
+          print('Verified exact original archive, one x86 executable, checksum, notices and provenance.')
+          PY
+      - name: Create or resume the draft release and verify the uploaded asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/CrimsonSkiesFix-1.2.0.zip"
+          # Never move an existing tag, overwrite a release, or replace a published asset.
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" > "$RUNNER_TEMP/tag.json" 2>/dev/null; then
+            jq -e --arg sha "$BUILD_COMMIT" '.object.type == "commit" and .object.sha == $sha' "$RUNNER_TEMP/tag.json"
+          fi
+          if gh release view "$TAG" --json isDraft,tagName,targetCommitish,assets > "$RUNNER_TEMP/release.json" 2>/dev/null; then
+            jq -e --arg tag "$TAG" --arg sha "$BUILD_COMMIT" '.isDraft and .tagName == $tag and .targetCommitish == $sha' "$RUNNER_TEMP/release.json"
+          else
+            gh release create "$TAG" --draft --target "$BUILD_COMMIT" --title "CrimsonSkiesFix 1.2.0" --notes-file CrimsonSkiesFix/docs/release-v1.2.md
+          fi
+          gh release view "$TAG" --json assets > "$RUNNER_TEMP/assets.json"
+          if jq -e '.assets | length == 0' "$RUNNER_TEMP/assets.json"; then
+            gh release upload "$TAG" "$archive"
+          fi
+          gh release view "$TAG" --json assets | jq -e '.assets | length == 1 and .[0].name == "CrimsonSkiesFix-1.2.0.zip"'
+          mkdir -p "$RUNNER_TEMP/upload-check"
+          gh release download "$TAG" --pattern CrimsonSkiesFix-1.2.0.zip --dir "$RUNNER_TEMP/upload-check"
+          echo "$ZIP_SHA256  $RUNNER_TEMP/upload-check/CrimsonSkiesFix-1.2.0.zip" | sha256sum --check
+      - name: Publish stable release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false --prerelease=false --latest
+          gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha | grep -Fx "$BUILD_COMMIT"
+          gh release view "$TAG" --json isDraft,isPrerelease,tagName,url | tee "$RUNNER_TEMP/published.json"
+          jq -e --arg tag "$TAG" '.isDraft == false and .isPrerelease == false and .tagName == $tag' "$RUNNER_TEMP/published.json"
