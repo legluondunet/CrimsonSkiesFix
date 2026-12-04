@@ -17,6 +17,11 @@ REPO = "legluondunet/CrimsonSkiesFix"
 BUILD_NAME = "CrimsonSkiesFix-UNIFIED-X86-TEST-ONLY"
 ORIGINAL_PROTECTED_ARTIFACT = 14343959078
 ORIGINAL_PROTECTED_RUN = 44119944628
+RELEASE_BUILD_COMMIT = "03eeabe3147e8727aad5953d94ad54cd32b821f4"
+RELEASE_BUILD_ARTIFACT = 15897086157
+RELEASE_BUILD_RUN = 47439845656
+RELEASE_PUBLISH_RUN = 47442220883
+RELEASE_PROTECTED_RUNS = frozenset({RELEASE_BUILD_RUN, RELEASE_PUBLISH_RUN})
 ONE_SHOT_BRANCH = "refs/heads/maintenance/purge-old-workflow-runs-20261117"
 
 def choose_build(artifacts):
@@ -28,7 +33,17 @@ def choose_build(artifacts):
         and a.get("workflow_run", {}).get("id")
         and int(a.get("size_in_bytes", 0)) > 0
     ]
-    return max(matches, key=lambda a: (a.get("created_at", ""), a["id"])) if matches else None
+    if not matches:
+        return None
+    latest = max(matches, key=lambda a: (a.get("created_at", ""), a["id"]))
+    # Prefer the actual released archive over a redundant rebuild of its commit.
+    if latest.get("workflow_run", {}).get("head_sha") == RELEASE_BUILD_COMMIT:
+        official = next((a for a in matches if a["id"] == RELEASE_BUILD_ARTIFACT
+                         and a["workflow_run"]["id"] == RELEASE_BUILD_RUN
+                         and a["workflow_run"].get("head_sha") == RELEASE_BUILD_COMMIT), None)
+        if official is not None:
+            return official
+    return latest
 
 def deletion_targets(runs, protected_run_ids):
     """Only completed, non-protected workflow runs are deletable."""
@@ -142,7 +157,12 @@ def prune(apply):
     all_runs, total = api.list_all("/actions/runs")
     if not valid_inventory(all_runs, total, build_run_id):
         raise RuntimeError("Incomplete/duplicated run inventory or missing build run; no deletion")
-    protected_ids = {build_run_id, this_id}
+    indexed = {run["id"]: run for run in all_runs}
+    for release_run_id in RELEASE_PROTECTED_RUNS:
+        run = indexed.get(release_run_id)
+        if not run or run.get("status") != "completed" or run.get("conclusion") != "success":
+            raise RuntimeError(f"Missing successful official release run {release_run_id}; no deletion")
+    protected_ids = {build_run_id, this_id} | RELEASE_PROTECTED_RUNS
     targets = deletion_targets(all_runs, protected_ids)
     active_count = sum(r.get("status") != "completed" for r in all_runs)
     lines = [
@@ -154,6 +174,7 @@ def prune(apply):
         f"- Protected build artifact: \u0060{protected_artifact['id']}\u0060, "
         f"run \u0060{build_run_id}\u0060 (\u0060{BUILD_NAME}\u0060)",
         f"- Current cleanup run: \u0060{this_id}\u0060 (cannot delete itself)",
+        f"- Permanently protected release 1.2 build/publication runs: {RELEASE_BUILD_RUN}, {RELEASE_PUBLISH_RUN}",
         "",
     ]
     if not apply:
@@ -185,6 +206,8 @@ def prune(apply):
     if kept_artifact.get("workflow_run", {}).get("id") != build_run_id:
         raise RuntimeError("Protected build's workflow-run identity changed")
     api.call("GET", f"/actions/runs/{build_run_id}")
+    for release_run_id in RELEASE_PROTECTED_RUNS:
+        api.call("GET", f"/actions/runs/{release_run_id}")
 
     final = [
         "## GitHub Actions cleanup result",
@@ -234,6 +257,18 @@ class UnitTests(unittest.TestCase):
         self.assertTrue(valid_inventory(runs, 2, 10))
     def test_duplicate_inventory_blocked(self):
         self.assertFalse(valid_inventory([{"id":1},{"id":1}], 2, 1))
+    def test_release_archive_preferred_to_duplicate_rebuild(self):
+        official = dict(self.last, id=RELEASE_BUILD_ARTIFACT,
+                        workflow_run={"id": RELEASE_BUILD_RUN, "head_sha": RELEASE_BUILD_COMMIT})
+        duplicate = dict(official, id=99999999999, created_at="2026-12-05T00:00:00Z",
+                         workflow_run={"id": 99, "head_sha": RELEASE_BUILD_COMMIT})
+        self.assertEqual(choose_build([official, duplicate])["id"], RELEASE_BUILD_ARTIFACT)
+        newer = dict(duplicate, id=999999999999, workflow_run={"id": 100, "head_sha": "different"})
+        self.assertEqual(choose_build([official, duplicate, newer])["id"], newer["id"])
+    def test_release_runs_never_deleted(self):
+        runs = [{"id": n, "status": "completed"} for n in
+                (RELEASE_BUILD_RUN, RELEASE_PUBLISH_RUN, 99)]
+        self.assertEqual([r["id"] for r in deletion_targets(runs, RELEASE_PROTECTED_RUNS)], [99])
     def test_newer_build_wins(self):
         future = dict(self.last, id=99999, created_at="2026-12-10T08:10:00Z")
         self.assertEqual(choose_build([self.last, future])["id"], 99999)
