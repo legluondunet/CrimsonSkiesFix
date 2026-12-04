@@ -1,3 +1,5 @@
+> **Historical documentation (pre-1.2 architecture).** The standalone DirectDraw/WinMM build entrypoints described below were retired from main. The exact historical files remain available at [v1.2 source](https://github.com/legluondunet/CrimsonSkiesFix/tree/v1.2/CrimsonSkiesFix). For current installation instructions see the [main README](https://github.com/legluondunet/CrimsonSkiesFix#readme); for the unified build see [build-candidate.md](https://github.com/legluondunet/CrimsonSkiesFix/blob/main/CrimsonSkiesFix/docs/build-candidate.md).
+
 # Build the Windows x86 MSVC DirectDraw DLL on Manjaro Linux
 
 The owner's private-repository Actions allowance is exhausted; public repositories like SpiderMan2k1Fix still use free standard hosted runners. This

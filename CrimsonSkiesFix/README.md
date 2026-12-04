@@ -1,3 +1,5 @@
+> **Historical documentation (pre-1.2 architecture).** The standalone DirectDraw/WinMM build entrypoints described below were retired from main. The exact historical files remain available at [v1.2 source](https://github.com/legluondunet/CrimsonSkiesFix/tree/v1.2/CrimsonSkiesFix). For current installation instructions see the [main README](https://github.com/legluondunet/CrimsonSkiesFix#readme); for the unified build see [build-candidate.md](https://github.com/legluondunet/CrimsonSkiesFix/blob/main/CrimsonSkiesFix/docs/build-candidate.md).
+
 # CrimsonSkiesFix
 
 **Crimson Skies (2000) on modern Windows and Wine/Proton.**
