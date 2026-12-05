@@ -1,16 +1,13 @@
-//! Split-runtime side of the WinMM bridge. The app-local winmm.dll owns
-//! DllMain and exact-game IAT hooks. This module is initialized ONLY after
-//! loader lock, on the first intercepted DirectDraw call.
+//! DirectDraw backend for the unified fix.dll. Initialized after loader
+//! lock, on the first intercepted DirectDraw call.
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicU32,AtomicUsize,Ordering};
-#[cfg(feature="unified-fix-dll")]
 use std::{ffi::c_char,sync::OnceLock};
 
 #[link(name="kernel32")]
 extern "system"{
     fn GetModuleHandleW(name:*const u16)->*mut c_void;
     fn LoadLibraryW(name:*const u16)->*mut c_void;
-    #[cfg(feature="unified-fix-dll")]
     fn GetProcAddress(module:*mut c_void,name:*const c_char)->*const c_void;
 }
 const DDRAW:[u16;10]=[100,100,114,97,119,46,100,108,108,0];
@@ -22,7 +19,6 @@ pub(crate) fn original_create()->usize{ORIGINAL_CREATE.load(Ordering::Acquire)}
 pub(crate) fn original_enumerate()->usize{ORIGINAL_ENUMERATE.load(Ordering::Acquire)}
 pub(crate) fn status()->u32{IAT_STATUS.load(Ordering::Acquire)}
 
-#[cfg_attr(not(feature="unified-fix-dll"), no_mangle)]
 pub extern "system" fn CrimsonSkiesFixInstallBackend(
     create:usize,enumerate:usize,bootstrap_status:u32)->i32{
     // Reject all other modes; the loader has already structurally
@@ -45,7 +41,6 @@ pub(crate) unsafe fn loaded_ddraw()->Option<*mut c_void>{
 // The unified fix.dll is imported by name by the suspended game's PE loader.
 // Resolve the native/third-party DirectDraw provider only at the FIRST actual
 // game DirectDraw call. Never load libraries or acquire locks from DllMain.
-#[cfg(feature="unified-fix-dll")]
 pub(crate) fn ensure_backend()->bool{
     static READY:OnceLock<bool>=OnceLock::new();
     *READY.get_or_init(|| unsafe{

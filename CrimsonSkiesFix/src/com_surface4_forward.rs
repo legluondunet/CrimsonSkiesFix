@@ -131,12 +131,10 @@ const IID_SURFACE4:Guid=Guid{
     d1:0x0b2b8630,d2:0xad35,d3:0x11d0,
     d4:[0x8e,0xa6,0x00,0x60,0x97,0x97,0xea,0x5b]
 };
-#[cfg(feature="winmm-bootstrap")]
 const IID_SURFACE1:Guid=Guid{
     d1:0x6c14db81,d2:0xa733,d3:0x11ce,
     d4:[0xa5,0x21,0x00,0x20,0xaf,0x0b,0xe5,0x60]
 };
-#[cfg(feature="winmm-bootstrap")]
 static NATIVE_BACKBUFFER_SURFACE1_QI:AtomicUsize=AtomicUsize::new(0);
 fn same_guid(a:&Guid,b:&Guid)->bool{
     a.d1==b.d1&&a.d2==b.d2&&a.d3==b.d3&&a.d4==b.d4
@@ -746,7 +744,6 @@ unsafe fn real_vtable(real:SurfaceThis)->&'static Surface4VTable{
 /// Never expose the synthetic Primary/Depth, a 640x480 legacy surface,
 /// unsupported pixel formats or unknown IIDs. This narrow bridge is not a
 /// general versioned COM façade; next native run must validate it in game.
-#[cfg(feature="winmm-bootstrap")]
 fn native_backbuffer_surface1_eligible(node:VirtualGraphNode)->bool {
     if node.role!=SurfaceRole::Backbuffer || node.mode.bpp!=16 {
         return false;
@@ -772,12 +769,11 @@ fn native_backbuffer_surface1_eligible(node:VirtualGraphNode)->bool {
     // ONLY for this split-loader's initial legacy mode, never for the
     // synthetic Primary/Z, 32-bit movies or unknown sizes. The older
     // monolithic WinMM and 1.0 variants remain unchanged.
-    let verified_split_bootstrap=cfg!(feature="winmm-split-runtime") &&
+    let verified_split_bootstrap=
         !node.native_movie_rgb32 && (m.width,m.height,m.bpp)==(640,480,16);
     widescreen || verified_movie || verified_split_bootstrap
 }
 
-#[cfg(feature="winmm-bootstrap")]
 unsafe fn native_game_backbuffer_surface1(
     this:SurfaceThis,iid:*const Guid,out:*mut SurfaceThis
 )->Option<i32>{
@@ -815,7 +811,6 @@ unsafe extern "system" fn facade_query_interface(
     *out=ptr::null_mut();
     if this.is_null()||iid.is_null(){return E_POINTER;}
     if !same_guid(&*iid,&IID_IUNKNOWN)&&!same_guid(&*iid,&IID_SURFACE4){
-        #[cfg(feature="winmm-bootstrap")]
         if let Some(hr)=native_game_backbuffer_surface1(this,iid,out){
             return hr;
         }
@@ -1406,7 +1401,6 @@ unsafe extern "system" fn forward_flip(this:SurfaceThis,p1:SurfaceThis,p2:u32)->
         // canvas block entirely in its accelerated renderer mode.
         // Observe the exact verified game globals before acquiring the
         // per-primary COM flip mutex. No display or render-state changes.
-        #[cfg(feature="winmm-bootstrap")]
         crate::native_widescreen::sample_hud_render_branch_on_game_flip(
             node.mode.width,node.mode.height
         );
@@ -2075,7 +2069,6 @@ mod tests{
         RealMock{vtable:table,refs:AtomicU32::new(1),
                  blts:AtomicU32::new(0),flips:AtomicU32::new(0)}
     }
-    #[cfg(feature="winmm-bootstrap")]
     #[test]
     fn native_surface1_eligibility_is_limited_to_verified_3d_and_800x600_movie(){
         let m3=Mode{width:1920,height:1200,bpp:16};
@@ -2092,9 +2085,8 @@ mod tests{
             node(SurfaceRole::Backbuffer,movie,false)));
         assert!(!native_backbuffer_surface1_eligible(
             node(SurfaceRole::Backbuffer,m3,true)));
-        assert_eq!(native_backbuffer_surface1_eligible(
-            node(SurfaceRole::Backbuffer,legacy,false)),
-            cfg!(feature="winmm-split-runtime"));
+        assert!(native_backbuffer_surface1_eligible(
+            node(SurfaceRole::Backbuffer,legacy,false)));
         // No accidental expansion to a non-movie 800x600 RGB565
         // backbuffer or arbitrary 4:3 raster.
         assert!(!native_backbuffer_surface1_eligible(
@@ -2111,7 +2103,6 @@ mod tests{
             node(SurfaceRole::Backbuffer,Mode{width:800,height:600,bpp:32},true)));
     }
 
-    #[cfg(all(feature="winmm-bootstrap",feature="winmm-split-runtime"))]
     #[test]
     fn split_bootstrap_640x480_rgb565_backbuffer_forwards_real_surface1_query(){
         static HITS:AtomicUsize=AtomicUsize::new(0);
@@ -2157,7 +2148,6 @@ mod tests{
             "all native COM references must be balanced");
     }
 
-    #[cfg(feature="winmm-bootstrap")]
     #[test]
     fn native_800x600_xrgb_movie_surface1_query_preserves_real_qi_reference(){
         static MOVIE_QI_CALLS:AtomicUsize=AtomicUsize::new(0);
@@ -2191,7 +2181,6 @@ mod tests{
         }
     }
 
-    #[cfg(feature="winmm-bootstrap")]
     #[test]
     fn native_surface1_bridge_returns_native_qi_owned_reference_only_for_real_3d_backbuffer(){
         static HITS:AtomicUsize=AtomicUsize::new(0);

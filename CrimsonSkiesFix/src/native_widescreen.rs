@@ -14,36 +14,29 @@ mod full_patch;
 
 // Static x86 operand reference scan; debug-log-only WinMM diagnosis.
 // Does not modify the verified image or hook any game entrypoint.
-#[cfg(feature="winmm-bootstrap")]
 #[path="aspect_reference_audit.rs"]
 mod aspect_reference_audit;
 
-#[cfg(feature="winmm-bootstrap")]
 #[path="hud_render_branch_audit.rs"]
 mod hud_render_branch_audit;
 
-#[cfg(feature="winmm-bootstrap")]
 #[path="camera_aspect_fix.rs"]
 mod camera_aspect_fix;
 
 // Always correct the verified upstream camera during 3D widescreen scenes;
 // never modify the original 4:3 menu/movie path or unverified game modes.
-#[cfg(feature="winmm-bootstrap")]
 pub(crate) unsafe fn after_virtual_mode_camera_aspect(w:u32,h:u32,gameplay:bool){
     camera_aspect_fix::after_verified_mode(w,h,gameplay);
 }
-#[cfg(feature="winmm-bootstrap")]
 pub(crate) unsafe fn before_gameplay_scene_camera_aspect(){
     camera_aspect_fix::on_begin_scene();
 }
 
-#[cfg(feature="winmm-bootstrap")]
 pub(crate) fn sample_hud_render_branch_on_game_flip(w:u32,h:u32){
     let authenticated=verified_launch_widescreen_dimensions().is_some();
     unsafe{hud_render_branch_audit::sample((w,h),authenticated);}
 }
 
-#[cfg(feature="winmm-bootstrap")]
 fn audit_aspect_xrefs_once(result:PatchResult){
     if !crate::cfg().log_enabled ||
        !matches!(result,PatchResult::Patched|PatchResult::AlreadyNative){
@@ -91,7 +84,6 @@ pub unsafe fn prime_native_widescreen_early(w:u32,h:u32){
     // and performs fail-closed memory protection and rollback.
     let result=full_patch::apply(w,h);
     let _=EARLY_NATIVE_PATCH.set((w,h,result));
-    #[cfg(feature="winmm-bootstrap")]
     audit_aspect_xrefs_once(result);
     crate::log(&format!(
         "WINDOWED-WIDE: early DirectDraw native FOV/HUD patch monitor={}x{} result={result:?}",
@@ -128,7 +120,6 @@ pub unsafe fn apply_or_reuse_early_patch(w:u32,h:u32)->PatchResult{
             "WINDOWED-WIDE: native game-HWND physical FOV/HUD raster confirmed {}x{} (late verified patch)",
             w,h));
     }
-    #[cfg(feature="winmm-bootstrap")]
     audit_aspect_xrefs_once(result);
     result
 }

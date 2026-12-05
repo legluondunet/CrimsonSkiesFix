@@ -339,10 +339,7 @@ fn cfg()->Config {
 
 fn real_module()->Option<*mut c_void> {
     let result=(*REAL_DLL.get_or_init(|| unsafe {
-        #[cfg(feature = "winmm-bootstrap")]
-        { winmm_bootstrap::loaded_ddraw().map(|x|x as usize) }
-        #[cfg(not(feature = "winmm-bootstrap"))]
-        { win32::real_ddraw().map(|x|x as usize) }
+        winmm_bootstrap::loaded_ddraw().map(|x|x as usize)
     }))
         .map(|x|x as *mut c_void);
     // Resolve the proxy module from our own function address, not from a
@@ -364,18 +361,10 @@ unsafe fn symbol(name:&[u8])->*const c_void {
     // installing hooks. On denial the gate logs SHA-256 and shows a dialog.
     if !exe_gate::verify_once(){return ptr::null();}
     let config=cfg();
-    #[cfg(feature = "winmm-bootstrap")]
     {
         static WINMM_LOG_ONCE:Once=Once::new();
         WINMM_LOG_ONCE.call_once(||{
-            #[cfg(feature="unified-fix-dll")]
             log(&format!("UNIFIED-FIX-BOOTSTRAP: native game DirectDraw import alias reached fix.dll; backend_status={} (7=both original DirectDraw exports resolved inside unified DLL); native_winmm_untouched=true",
-                winmm_bootstrap::status()));
-            #[cfg(all(feature="import-alias-bootstrap",not(feature="unified-fix-dll")))]
-            log(&format!("IMPORT-ALIAS-BOOTSTRAP: native game DirectDraw import alias reached; backend_status={} (7=both native DirectDraw exports handed to core); native_winmm_untouched=true",
-                winmm_bootstrap::status()));
-            #[cfg(not(feature="import-alias-bootstrap"))]
-            log(&format!("WINMM-BOOTSTRAP: game DirectDraw API reached; iat_status={} (7=two imports redirected, 1=unrecognized image, 2=ddraw absent, 4=IAT mismatch)",
                 winmm_bootstrap::status()));
         });
     }
@@ -402,7 +391,6 @@ unsafe fn symbol(name:&[u8])->*const c_void {
         // once again bypassed our hooks. Restore the original game's
         // provider-specific resolution path without taking over ddraw.dll.
         // This must run after exe_gate and even with Log=0.
-        #[cfg(feature="winmm-bootstrap")]
         {
             static NATIVE_WINMM_GETPROC_ONCE:Once=Once::new();
             NATIVE_WINMM_GETPROC_ONCE.call_once(native_getproc_trace::install);
@@ -410,10 +398,6 @@ unsafe fn symbol(name:&[u8])->*const c_void {
         if config.log_enabled {
             NATIVE_IMPORT_AUDIT_ONCE.call_once(||{
                 native_video_imports::report();
-                // The v1.0 DirectDraw backend preserves its original
-                // diagnostic-only GetProcAddress observer unchanged.
-                #[cfg(not(feature="winmm-bootstrap"))]
-                native_getproc_trace::install();
             });
         }
         // Install only the exact native USER32/DINPUT imports required by
@@ -539,7 +523,6 @@ unsafe fn symbol(name:&[u8])->*const c_void {
             log(&format!("MENU-SCENE: hook_available={installed}"));
         });
     }
-    #[cfg(feature = "winmm-bootstrap")]
     {
         // Preserve exactly the provider function pointers resolved by the PE
         // loader before our IAT interception. This respects third-party video
@@ -563,14 +546,13 @@ fn trace_game_windows(stage:&str) {
     }
 }
 
-#[cfg_attr(any(not(feature = "winmm-bootstrap"), feature="unified-fix-dll"), no_mangle)]
+#[no_mangle]
 pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut c_void,outer:*mut c_void)->Hr {
     // Must run before the default-enabled startup selector's in-memory patch.
     if !exe_gate::verify_once(){
         if !out.is_null(){*out=ptr::null_mut();}
         return DDERR_GENERIC;
     }
-    #[cfg(feature="unified-fix-dll")]
     if !winmm_bootstrap::ensure_backend(){
         if !out.is_null(){*out=ptr::null_mut();}
         return DDERR_GENERIC;
@@ -612,7 +594,6 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
             // a cached 640x480 label without invoking the 0x845 formatter.
             // Keep the original 0x845 hook. Intercept only the separately
             // verified game text-assignment routine as a last-mile fallback.
-            #[cfg(feature="winmm-bootstrap")]
             if diagnostics::is_native_windows(){
                 let text_bridge=unsafe{native_winmm_resolution_text::install()};
                 log(&format!("MENU-WINMM-TEXT: hook_available={text_bridge}"));
@@ -690,9 +671,8 @@ pub unsafe extern "system" fn DirectDrawCreate(guid:*const c_void,out:*mut *mut 
     hr
 }
 
-#[cfg_attr(any(not(feature = "winmm-bootstrap"), feature="unified-fix-dll"), no_mangle)]
+#[no_mangle]
 pub unsafe extern "system" fn DirectDrawEnumerateA(callback:*mut c_void,context:*mut c_void)->Hr {
-    #[cfg(feature="unified-fix-dll")]
     if !exe_gate::verify_once() || !winmm_bootstrap::ensure_backend(){
         return DDERR_GENERIC;
     }
@@ -715,7 +695,6 @@ pub unsafe extern "system" fn DirectDrawEnumerateA(callback:*mut c_void,context:
     hr
 }
 
-#[cfg_attr(not(feature = "winmm-bootstrap"), no_mangle)]
 pub unsafe extern "system" fn DirectDrawCreateEx(guid:*const c_void,out:*mut *mut c_void,iid:*const c_void,outer:*mut c_void)->Hr {
     let function=symbol(b"DirectDrawCreateEx\0");
     if function.is_null(){return DDERR_GENERIC;}
