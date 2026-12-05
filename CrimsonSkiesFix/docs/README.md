@@ -11,6 +11,7 @@ The public installation and usage instructions are in the [root README](../../RE
 - [Current source layout and diagnostic audit](source-layout-maintenance.md).
 - [Installer 1.2 maintenance audit](installer-maintenance-audit.md).
 - [Registry FFI and retired process probe](ffi-and-obsolete-probe-audit.md).
+- [Retired diagnostics and historical installer tests](retired-installer-diagnostics.md).
 
 ## Technical background and historical records
 

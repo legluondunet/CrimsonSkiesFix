@@ -536,57 +536,11 @@ pub fn verify_without_archives(game:&Path,expected_manifest_sha:&str)
         manifest_sha:sha,short_name_candidates:candidates})
 }
 
-/// Diagnostic only: emits suspect 8.3 aliases and the authenticated
-/// post-install SHA-256, for comparison with a genuine retail game tree.
-/// No file is renamed based on an unverified guessed expansion.
-pub fn short_name_audit(game:&Path,reference:Option<&Path>)->Result<String,String>{
-    let path=game.join(INSTALLED_MANIFEST);
-    if !real_file(&path){return Err("missing installed chapter manifest".into());}
-    let raw=fs::read_to_string(&path).map_err(err)?;
-    if raw.len()>MAX_MEMBERS*160+64 {return Err("chapter manifest size limit exceeded".into());}
-    audit_raw_short_names(&raw,reference)
-}
-
-/// Read-only audit compatible with the already-installed 2026-11-10 builds,
-/// where original C*.CABs still exist. All archived member contents are
-/// independently verified before using their SHA-256 to build candidates.
-pub fn short_name_audit_legacy(game:&Path,reference:Option<&Path>)->Result<String,String>{
-    verify_expanded(game)?;
-    let root=game.join("ZBD");
-    let mut raw=String::from("#CrimsonSkiesFixChapterManifestV1\n");
-    let mut seen=HashSet::new();
-    for source in CHAPTER_CABS{
-        let cabpath=root.join(source);
-        let cabinet=cab::Cabinet::new(File::open(cabpath).map_err(err)?).map_err(err)?;
-        for folder in cabinet.folder_entries(){
-            for entry in folder.file_entries(){
-                let relative=member_path(entry.name())?;
-                let portable=relative.to_string_lossy().replace('\\',"/");
-                if !seen.insert(portable.to_ascii_lowercase()) {
-                    return Err("duplicate chapter CAB member in old installation".into());
-                }
-                if portable.contains(|c:char|c.is_control()){
-                    return Err("invalid chapter filename in old installation".into());
-                }
-                let dest=root.join(&relative);
-                let bytes=fs::metadata(&dest).map_err(err)?.len();
-                if bytes!=u64::from(entry.uncompressed_size()){
-                    return Err(format!("wrong size in old installed chapter: {}",dest.display()));
-                }
-                let hash=hash_file(&dest)?;
-                raw.push_str(&format!("{source}\t{portable}\t{bytes}\t{hash}\n"));
-            }
-        }
-    }
-    let mut text=audit_raw_short_names(&raw,reference)?;
-    text.push_str("AuditSource=VERIFIED_ORIGINAL_CHAPTER_CABS\n");
-    Ok(text)
-}
-
 /// Walk a user's genuine Microsoft-installed ZBD tree recursively:
 /// the historical layout has chapter, mission and multiplayer subfolders.
 /// Earlier audits enumerated only ZBD/ itself (six direct ZBD files) and
 /// incorrectly missed the 178 nested chapter files.
+#[cfg(test)]
 fn collect_reference_zbd(root:&Path,relative:&Path,depth:usize,
     hashes:&mut BTreeMap<String,Vec<String>>,count:&mut usize)->Result<(),String>{
     if depth>8 {return Err("authentic installed ZBD directory nesting is too deep".into());}
@@ -626,6 +580,7 @@ fn collect_reference_zbd(root:&Path,relative:&Path,depth:usize,
 /// With repeated ZBD data across missions, the SHA-256 alone can have
 /// several matching paths. Prefer an exact matching directory; otherwise
 /// restrict by the chapter CAB name. Never pick an arbitrary match.
+#[cfg(test)]
 fn reference_candidates<'a>(source_cab:&str,extracted:&str,names:&'a [String])->Vec<&'a String>{
     let parent=Path::new(extracted).parent().unwrap_or(Path::new(""));
     let matching_parent=names.iter().filter(|name|
@@ -644,70 +599,11 @@ fn reference_candidates<'a>(source_cab:&str,extracted:&str,names:&'a [String])->
 // C5 25. Total 177 chapter ZBDs plus 6 directly stored ZBDs = 183.
 // The earlier 178 CAB members was a count of *all* archive members, NOT a
 // proof that the classic retail installer places every member on disk.
+#[cfg(test)]
 const RETAIL_REFERENCE_CHAPTER_COUNTS:[(&str,usize);8]=[
     ("C1.CAB",23),("C1B.CAB",17),("C1C.CAB",17),("C2.CAB",25),
     ("C2B.CAB",16),("C3.CAB",27),("C4.CAB",27),("C5.CAB",25),
 ];
-
-fn audit_raw_short_names(raw:&str,reference:Option<&Path>)->Result<String,String>{
-    let mut out=String::from("CrimsonSkiesFix CHAPTER SHORT NAMES AUDIT v1\n");
-    let mut candidates=0usize;
-    let mut per_cab=BTreeMap::<String,usize>::new();
-    for line in raw.lines().skip(1) {
-        let fields=line.split('\t').collect::<Vec<_>>();
-        if fields.len()!=4 {return Err("invalid installed chapter manifest entry".into());}
-        *per_cab.entry(fields[0].to_owned()).or_default()+=1;
-        let relative=member_path(fields[1])?;
-        out.push_str(&format!("ChapterMember={}\t{}\t{}\t{}\n",
-            fields[0],fields[1],fields[2],fields[3]));
-        if possible_short_alias(&relative){
-            candidates+=1;
-            out.push_str(&format!("AliasCandidate={}\t{}\t{}\t{}\n",
-                fields[0],fields[1],fields[2],fields[3]));
-        }
-    }
-    for (source,expected) in RETAIL_REFERENCE_CHAPTER_COUNTS {
-        let found=per_cab.get(source).copied().unwrap_or(0);
-        out.push_str(&format!(
-            "ChapterCount={source}\tExtracted={found}\tClassicReference={expected}\tMatch={}\n",
-            if found==expected{"YES"}else{"NO"}
-        ));
-    }
-    out.push_str(&format!("ChapterFilesExtracted={}\nClassicReferenceChapterFiles=177\n",
-        per_cab.values().sum::<usize>()));
-    if let Some(ref_dir)=reference {
-        if !real_dir(ref_dir) {return Err("reference ZBD folder must be a real directory".into());}
-        let mut hashes=BTreeMap::<String,Vec<String>>::new();
-        let mut total=0usize;
-        collect_reference_zbd(ref_dir,Path::new(""),0,&mut hashes,&mut total)?;
-        out.push_str(&format!("ReferenceZbdFiles={total}\n"));
-        for line in raw.lines().skip(1) {
-            let fields=line.split('\t').collect::<Vec<_>>();
-            if fields.len()!=4 {return Err("invalid installed chapter manifest row".into());}
-            let old=fields[1];
-            match hashes.get(fields[3]) {
-                Some(names)=>{
-                    let narrowed=reference_candidates(fields[0],old,names);
-                    match narrowed.as_slice(){
-                        [candidate] if !candidate.eq_ignore_ascii_case(old) =>
-                            out.push_str(&format!("MappingCandidate={}\t{}\t{}\n",
-                                old,candidate,fields[3])),
-                        [_]=>{},
-                        []=>out.push_str(&format!("UnmatchedPath={}\tSHA256_MATCH_OUTSIDE_CHAPTER\n",old)),
-                        _=>out.push_str(&format!(
-                            "AmbiguousAlias={}\t{} chapter-matched candidates for {}\n",
-                            old,narrowed.len(),fields[3])),
-                    }
-                }
-                None=>out.push_str(&format!("UnmatchedAlias={}\t{}\n",old,fields[3])),
-            }
-        }
-    }
-    out.push_str(&format!("ShortNameCandidates={candidates}\n\
-        LongNameMapping=REQUIRES_VALIDATED_MAPPING\n\
-        AUDIT_RESULT=COMPLETE\n"));
-    Ok(out)
-}
 
 #[cfg(test)]
 mod tests{

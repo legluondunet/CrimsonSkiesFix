@@ -958,9 +958,8 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[cfg(feature="winmm-split-install")]
     #[test]
-    fn organized_install_separates_both_dlls_and_documents_without_touching_logs(){
+    fn unified_install_separates_runtime_and_documents_without_touching_logs(){
         let root=std::env::temp_dir().join(format!(
             "crimson-organized-layout-{}-{}",std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -973,27 +972,16 @@ mod tests {
         deploy_documentation(&game).unwrap();
         assert!(regular(&game.join(RUNTIME_DLL)));
         assert_eq!(digest(&game.join(RUNTIME_DLL)).unwrap(),sha256::hex(BUNDLED_RUNTIME));
-        if cfg!(feature="import-alias-install") {
-            assert!(!any_entry(&game.join("winmm.dll")),
-                "import-alias installer MUST NOT deploy WinMM proxy");
-        }
-        #[cfg(not(feature="unified-fix-install"))]
-        {
-            assert!(regular(&game.join(PATCH_FOLDER).join(CORE_DLL)));
-            assert_eq!(digest(&game.join(PATCH_FOLDER).join(CORE_DLL)).unwrap(),sha256::hex(BUNDLED_CORE));
-        }
+        assert!(!any_entry(&game.join("winmm.dll")),
+            "unified installer MUST NOT deploy WinMM proxy");
         assert!(regular(&docs_dir(&game).join("CrimsonSkiesFix.ini.example")));
         assert!(regular(&docs_dir(&game).join("build-info.txt")));
-        if cfg!(feature="unified-fix-install"){
-            assert_eq!(GAME_FOLDER,"game");
-            assert_eq!(RUNTIME_DLL,"fix.dll");
-            assert!(!any_entry(&root.join("mods")));
-            assert!(!any_entry(&root.join("third_party")));
-            assert!(!any_entry(&root.join("CrimsonSkiesFix.dll")));
-        }
-        if !cfg!(feature="unified-fix-install"){
-            assert!(!any_entry(&game.join("CrimsonSkiesFix.ini.example")));
-        }
+        assert_eq!(GAME_FOLDER,"game");
+        assert_eq!(RUNTIME_DLL,"fix.dll");
+        assert!(!any_entry(&root.join("mods")));
+        assert!(!any_entry(&root.join("third_party")));
+        assert!(!any_entry(&root.join("CrimsonSkiesFix.dll")));
+        assert!(!any_entry(&game.join("CrimsonSkiesFix.ini.example")));
         assert!(!any_entry(&game.join(CORE_DLL)));
         assert_eq!(fs::read(root.join(INSTALLER_LOG)).unwrap(),b"owned by installer");
         fs::remove_dir_all(root).unwrap();
@@ -1173,127 +1161,6 @@ mod tests {
         assert_eq!(fs::read(game.join("fix.dll").join("owner.txt")).unwrap(),b"do not touch");
         assert!(!any_entry(&game.join("fix.dll.installing")));
         fs::remove_dir_all(game).unwrap();
-    }
-
-    #[cfg(all(feature="winmm-installer",not(feature="import-alias-install")))]
-    #[test]
-    fn standalone_winmm_install_is_non_destructive_and_idempotent() {
-        let id=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap().as_nanos();
-        let game=std::env::temp_dir().join(format!(
-            "crimson-winmm-install-test-{}-{id}",std::process::id()));
-        fs::create_dir(&game).unwrap();
-        assert_eq!(RUNTIME_DLL,"winmm.dll");
-        // The experimental candidate never creates or removes ddraw.dll.
-        deploy_runtime(&game).unwrap();
-        assert!(!any_entry(&game.join("ddraw.dll")));
-        assert_eq!(digest(&game.join("winmm.dll")).unwrap(),
-                   sha256::hex(BUNDLED_RUNTIME));
-        deploy_runtime(&game).unwrap();
-        assert!(!any_entry(&game.join("winmm.dll.bak")));
-        assert!(!any_entry(&game.join("winmm.dll.installing")));
-        let foreign=game.join("ddraw.dll");
-        fs::write(&foreign,b"owner graphics wrapper").unwrap();
-        let winmm_before=digest(&game.join("winmm.dll")).unwrap();
-        assert!(deploy_runtime(&game).is_err());
-        assert_eq!(fs::read(&foreign).unwrap(),b"owner graphics wrapper");
-        assert_eq!(digest(&game.join("winmm.dll")).unwrap(),winmm_before);
-        fs::remove_dir_all(&game).unwrap();
-    }
-
-    #[cfg(all(feature="winmm-installer",not(feature="import-alias-install")))]
-    #[test]
-    fn unknown_active_and_old_backup_are_replaced_with_one_rollback_copy() {
-        let n=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap().as_nanos();
-        let dir=std::env::temp_dir().join(format!(
-            "crimson-winmm-unconditional-{}-{n}",std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let active=dir.join("winmm.dll");
-        let backup=dir.join("winmm.dll.bak");
-        let unknown=b"unknown third-party active winmm";
-        let old=b"older third-party backup";
-        fs::write(&active,unknown).unwrap();
-        fs::write(&backup,old).unwrap();
-        deploy_runtime(&dir).unwrap();
-        assert_eq!(fs::read(&active).unwrap(),BUNDLED_RUNTIME);
-        assert_eq!(fs::read(&backup).unwrap(),unknown);
-        assert!(!any_entry(&dir.join("winmm.dll.bak.previous")));
-        assert!(!any_entry(&dir.join("winmm.dll.installing")));
-        // Launching the exact same build again must not rotate .bak.
-        deploy_runtime(&dir).unwrap();
-        assert_eq!(fs::read(&active).unwrap(),BUNDLED_RUNTIME);
-        assert_eq!(fs::read(&backup).unwrap(),unknown);
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(all(feature="winmm-installer",not(feature="import-alias-install")))]
-    #[test]
-    fn unknown_active_without_backup_creates_one_rollback_copy() {
-        let n=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap().as_nanos();
-        let dir=std::env::temp_dir().join(format!(
-            "crimson-winmm-new-backup-{}-{n}",std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let prior=b"unrecognized winmm binary";
-        fs::write(dir.join("winmm.dll"),prior).unwrap();
-        deploy_runtime(&dir).unwrap();
-        assert_eq!(fs::read(dir.join("winmm.dll")).unwrap(),BUNDLED_RUNTIME);
-        assert_eq!(fs::read(dir.join("winmm.dll.bak")).unwrap(),prior);
-        assert!(!any_entry(&dir.join("winmm.dll.bak.previous")));
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(all(feature="winmm-installer",not(feature="import-alias-install")))]
-    #[test]
-    fn no_active_dll_keeps_existing_backup_regardless_of_provenance() {
-        let n=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap().as_nanos();
-        let dir=std::env::temp_dir().join(format!(
-            "crimson-winmm-preserve-only-{}-{n}",std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let old=b"sole backup without active DLL";
-        fs::write(dir.join("winmm.dll.bak"),old).unwrap();
-        deploy_runtime(&dir).unwrap();
-        assert_eq!(fs::read(dir.join("winmm.dll")).unwrap(),BUNDLED_RUNTIME);
-        assert_eq!(fs::read(dir.join("winmm.dll.bak")).unwrap(),old);
-        assert!(!any_entry(&dir.join("winmm.dll.bak.previous")));
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(all(feature="winmm-installer",not(feature="import-alias-install")))]
-    #[test]
-    fn unsafe_backup_path_still_fails_without_touching_active_dll() {
-        let n=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap().as_nanos();
-        let dir=std::env::temp_dir().join(format!(
-            "crimson-winmm-unsafe-backup-{}-{n}",std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let old=b"unrecognized active DLL";
-        fs::write(dir.join("winmm.dll"),old).unwrap();
-        fs::create_dir(dir.join("winmm.dll.bak")).unwrap();
-        assert!(deploy_runtime(&dir).is_err());
-        assert_eq!(fs::read(dir.join("winmm.dll")).unwrap(),old);
-        assert!(!any_entry(&dir.join("winmm.dll.installing")));
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(all(feature="winmm-installer",not(feature="import-alias-install")))]
-    #[test]
-    fn abandoned_rotation_marker_blocks_update_without_data_loss() {
-        let n=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap().as_nanos();
-        let dir=std::env::temp_dir().join(format!(
-            "crimson-winmm-abandoned-{}-{n}",std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("winmm.dll"),b"active").unwrap();
-        fs::write(dir.join("winmm.dll.bak"),b"backup").unwrap();
-        fs::write(dir.join("winmm.dll.bak.previous"),b"interrupted").unwrap();
-        assert!(deploy_runtime(&dir).is_err());
-        assert_eq!(fs::read(dir.join("winmm.dll")).unwrap(),b"active");
-        assert_eq!(fs::read(dir.join("winmm.dll.bak")).unwrap(),b"backup");
-        assert_eq!(fs::read(dir.join("winmm.dll.bak.previous")).unwrap(),b"interrupted");
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -5,10 +5,8 @@
 use super::*;
 use std::ffi::OsStr;
 
-const REBUILT:&str=if cfg!(feature="unified-fix-install"){"game.rebuilding"}
-    else if cfg!(feature="winmm-split-install"){"crimsonskies.rebuilding"}else{"CrimsonSkiesFix.rebuilding"};
-const PREVIOUS:&str=if cfg!(feature="unified-fix-install"){"game.previous"}
-    else if cfg!(feature="winmm-split-install"){"crimsonskies.previous"}else{"CrimsonSkiesFix.previous"};
+const REBUILT:&str="game.rebuilding";
+const PREVIOUS:&str="game.previous";
 const EXE_BACKUP:&str="CRIMSON.EXE.protected.bak";
 const EXE_PENDING:&str="CRIMSON.EXE.approved.installing";
 // The installer and game use independent logs. The last installation or
@@ -1334,7 +1332,7 @@ mod tests{
     #[test]
     fn missing_exe_and_updater_report_both_without_touching_existing_game(){
         let root=temp();
-        let game=root.join(if cfg!(feature="unified-fix-install"){"game"}else{"CrimsonSkiesFix"});
+        let game=root.join(GAME_FOLDER);
         fs::create_dir(&game).unwrap();
         fs::create_dir(game.join("SavedGames")).unwrap();
         fs::write(game.join("SavedGames").join("pilot.dat"),b"owner save").unwrap();
@@ -1360,7 +1358,7 @@ mod tests{
     #[test]
     fn missing_prerequisites_are_both_present_in_installer_error_report(){
         let root=temp();
-        let game=root.join(if cfg!(feature="unified-fix-install"){"game"}else{"CrimsonSkiesFix"});
+        let game=root.join(GAME_FOLDER);
         let err=auto_run(&root,&game,false).unwrap_err();
         let report=fs::read_to_string(root.join(INSTALLER_LOG)).unwrap();
         assert!(err.contains("original game CD image"),"{err}");
@@ -1387,7 +1385,7 @@ mod tests{
     fn lone_bin_or_img_is_not_an_installable_disc_source(){
         for extension in ["bin","img"]{
             let root=temp();
-            let game=root.join(if cfg!(feature="unified-fix-install"){"game"}else{"CrimsonSkiesFix"});
+            let game=root.join(GAME_FOLDER);
             let media=root.join(format!("disc.{extension}"));
             fs::write(&media,b"file without CUE sheet").unwrap();
             let err=preflight_install_sources(&root,&game,None).unwrap_err();
@@ -1478,7 +1476,7 @@ mod tests{
     #[test]
     fn available_iso_is_not_reported_missing_when_other_two_are_absent(){
         let root=temp();
-        let game=root.join(if cfg!(feature="unified-fix-install"){"game"}else{"CrimsonSkiesFix"});
+        let game=root.join(GAME_FOLDER);
         let media=root.join("disc.iso");
         fs::write(&media,b"read-only CD source placeholder").unwrap();
         let err=preflight_install_sources(&root,&game,None).unwrap_err();
@@ -1502,7 +1500,7 @@ mod tests{
     #[test]
     fn private_embed_removes_only_official_update_requirement(){
         let root=temp();
-        let game=root.join(if cfg!(feature="unified-fix-install"){"game"}else{"CrimsonSkiesFix"});
+        let game=root.join(GAME_FOLDER);
         let err=preflight_install_sources(&root,&game,None).unwrap_err();
         assert!(err.contains("original game CD image"),"{err}");
         assert!(!err.contains("- official 1.02 updater"),"{err}");
