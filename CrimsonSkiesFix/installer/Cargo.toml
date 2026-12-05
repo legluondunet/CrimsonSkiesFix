@@ -14,22 +14,21 @@ default = ["sdl3-probe-install"]
 # Historical feature aliases are retained for existing conditional source.
 # Only the complete 1.2 installer feature chain is supported on main.
 winmm-installer = []
-# New nested layout; two bundled DLLs, opt-in only until native tests pass.
+# Legacy feature alias; the supported configuration embeds one fix.dll.
 winmm-split-install = ["winmm-installer"]
-# Experimental alternative: game WinMM remains native, only DDRAW import name is
-# redirected in suspended child memory. NO app-local winmm.dll is deployed.
+# Legacy name for the current unified runtime integration; native WinMM remains separate.
 import-alias-install = ["winmm-split-install"]
-# Architecture approved for 1.1: launcher + one fix.dll, game/ child, no system DLL proxy.
+# Unified layout: launcher + fix.dll under game/.
 unified-fix-install = ["import-alias-install"]
 # Explicitly private builds only. Requires an owner-supplied, SHA-256-verified
 # official Microsoft 1.02 updater at compile time. NEVER enable in public CI,
 # release workflows, or distributed artifacts without redistribution permission.
 embed-owner-patch102 = []
-# Experimental CD FR offline path: reconstruct 1.02 inside the one-file launcher.
-# Uses only the user's exact original CD. Never enabled in public release builds.
+# Historical name retained for the original-CD installation configuration.
+# Included in the supported 1.2 feature chain.
 native-fr-cd = ["unified-fix-install", "dep:unsafedisk-native"]
-# Experimental US/DE CDs: authentic local Microsoft 1.02 update supplied by owner;
-# reconstruct approved 1.02 binary from in-memory CAB, no decrypted EXE needed.
+# Historical name retained for the local official-update configuration.
+# Included in the supported 1.2 feature chain.
 native-usde-updater = ["native-fr-cd"]
 # Current 1.2 installer and SDL3 runtime (the default and CI configuration).
 sdl3-probe-install = ["native-usde-updater"]

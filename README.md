@@ -222,8 +222,12 @@ CrimsonSkiesFix is designed for the **original Crimson Skies (2000) PC game** on
 
 The final 1.2.0 build passed 404 runtime and 90 installer tests and Windows x86/Wine32 automated smoke tests. The 1.2.0-rc.1 candidate passed real-game tests on Wine 11.19 with logging enabled and disabled; the maintainer subsequently accepted the published 1.2.0 release. A final manual native Windows test was waived because a Windows computer was not available. Earlier native Windows tests and synthetic CI do not establish full native Windows gameplay coverage for 1.2.0. Multiplayer and every controller model are not exhaustively tested.
 
+## Development and maintenance
+
+The published release and its exact source remain at [v1.2](https://github.com/legluondunet/CrimsonSkiesFix/tree/v1.2). See the [developer documentation](CrimsonSkiesFix/docs/README.md) for the maintained source layout, build instructions and validation policy. Maintenance builds are not automatically published as releases.
+
 ## License
 
-CrimsonSkiesFix is licensed under **GPL-3.0-or-later** ([source license](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.0/LICENSE)). The GPL covers the project code, not Microsoft game files. Build CI collects dependency license texts into `THIRD-PARTY-NOTICES.txt`, also installed under `docs/`. SDL3 3.4.18 is bundled as a separately licensed x86 DLL; its zlib license is included in the archive and installed documentation. Local developer builds without generated notices are not distribution-ready. The launcher does not bundle the original game, CD images, the official updater or a decrypted game executable. The official update remains a separate Microsoft file; hosting it separately requires applicable redistribution permission.
+CrimsonSkiesFix is licensed under **GPL-3.0-or-later** ([source license](https://github.com/legluondunet/CrimsonSkiesFix/blob/v1.2/LICENSE)). The GPL covers the project code, not Microsoft game files. Build CI collects dependency license texts into `THIRD-PARTY-NOTICES.txt`, also installed under `docs/`. SDL3 3.4.18 is bundled as a separately licensed x86 DLL; its zlib license is included in the archive and installed documentation. Local developer builds without generated notices are not distribution-ready. The launcher does not bundle the original game, CD images, the official updater or a decrypted game executable. The official update remains a separate Microsoft file; hosting it separately requires applicable redistribution permission.
 
 Developed by legluondunet with ChatGPT (OpenAI).

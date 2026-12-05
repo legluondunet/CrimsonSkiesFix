@@ -9,6 +9,8 @@ The public installation and usage instructions are in the [root README](../../RE
 - [Distribution review](distribution-review-1.2.md) — technical review, not a legal determination.
 - [Post-release maintenance](post-release-1.2.md), [architecture audit](dead-code-audit-1.2.md), [legacy entrypoint retirement](legacy-build-retirement.md), [runtime cleanup](unified-runtime-cleanup.md), [cfg cleanup](unified-runtime-cfg-cleanup.md) and [runtime feature retirement](runtime-feature-retirement.md).
 - [Current source layout and diagnostic audit](source-layout-maintenance.md).
+- [Installer 1.2 maintenance audit](installer-maintenance-audit.md).
+- [Registry FFI and retired process probe](ffi-and-obsolete-probe-audit.md).
 
 ## Technical background and historical records
 
