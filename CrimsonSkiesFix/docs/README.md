@@ -12,6 +12,8 @@ The public installation and usage instructions are in the [root README](../../RE
 - [Installer 1.2 maintenance audit](installer-maintenance-audit.md).
 - [Registry FFI and retired process probe](ffi-and-obsolete-probe-audit.md).
 - [Retired diagnostics and historical installer tests](retired-installer-diagnostics.md).
+- [Installer warning cleanup](installer-warning-cleanup.md).
+- [Post-maintenance validation and remaining limitations](post-maintenance-validation.md).
 - The standalone smoke executable is compiled by CI only; its CLI entry points are not compiled in the installer. Changes to the embedded root README and LICENSE trigger the same validation as the shared INI.
 - The shared INI template is [CrimsonSkiesFix.ini.example](../CrimsonSkiesFix/CrimsonSkiesFix.ini.example). Both the runtime and installer embed it directly; preserve LF line endings and review default changes together.
 
