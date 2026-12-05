@@ -366,6 +366,7 @@ mod native_3d_plan_tests{
 pub const DDSD_BACKBUFFERCOUNT:u32=0x20;
 pub const DDSD_PIXELFORMAT:u32=0x1000;
 pub const DDPF_RGB:u32=0x40;
+#[cfg(test)]
 pub const DDPF_ZBUFFER:u32=0x400;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

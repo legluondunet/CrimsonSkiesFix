@@ -1,6 +1,6 @@
 [package]
 name = "crimsonskiesfix-launcher"
-version = "1.0.0"
+version = "1.2.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Standalone Crimson Skies installer, verifier and launcher"
@@ -10,8 +10,9 @@ name = "CrimsonSkiesFix"
 path = "src/main.rs"
 
 [features]
-default = []
-# Separate v1.1 test installer; never enabled by the v1.0 release workflow.
+default = ["sdl3-probe-install"]
+# Historical feature aliases are retained for existing conditional source.
+# Only the complete 1.2 installer feature chain is supported on main.
 winmm-installer = []
 # New nested layout; two bundled DLLs, opt-in only until native tests pass.
 winmm-split-install = ["winmm-installer"]
@@ -30,7 +31,7 @@ native-fr-cd = ["unified-fix-install", "dep:unsafedisk-native"]
 # Experimental US/DE CDs: authentic local Microsoft 1.02 update supplied by owner;
 # reconstruct approved 1.02 binary from in-memory CAB, no decrypted EXE needed.
 native-usde-updater = ["native-fr-cd"]
-# Separate input research build, not a 1.1 release variant.
+# Current 1.2 installer and SDL3 runtime (the default and CI configuration).
 sdl3-probe-install = ["native-usde-updater"]
 
 [dependencies]

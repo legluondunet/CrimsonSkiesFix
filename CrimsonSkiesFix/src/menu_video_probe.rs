@@ -4,6 +4,7 @@
 use std::{ptr,sync::{Mutex,OnceLock,atomic::{AtomicBool,Ordering}}};
 use crate::{log,menu_scene};
 
+#[cfg(test)]
 const IMAGE_BASE:usize=0x400000;
 const DEVICE_SITE:usize=0x419208;
 const DEVICE_READ:[u8;5]=[0xa1,0x90,0xb4,0x64,0x00];

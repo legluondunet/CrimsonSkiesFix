@@ -6,6 +6,7 @@ use std::{ffi::c_void,io::Read,ptr,sync::{OnceLock,atomic::{AtomicBool,Ordering}
 use crate::borderless_native_blt::Rect;
 type H=*mut c_void;
 const SIDE:usize=40;
+#[cfg(test)]
 const ROW:usize=SIDE*4;
 const PIXELS:usize=SIDE*SIDE*4;
 const SEARCH:i32=4;

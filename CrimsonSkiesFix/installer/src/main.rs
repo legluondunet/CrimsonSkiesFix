@@ -19,14 +19,14 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::Command,
 };
+#[cfg(not(feature="import-alias-install"))]
+use std::process::Command;
 
 const GAME_EXE_HASH: &str =
     "43540fc97347210d6f4c10b77edbd4cdab1f03d57554d638223c2430a6c37d75";
 const GAME_EXE_SIZE: u64 = 2_580_480;
-// The opt-in WinMM installer is compiled separately from the v1.0 DirectDraw
-// installer, with a distinct bundled runtime and version identity.
+// The supported 1.2 installer embeds the unified runtime and SDL3.
 const BUNDLED_RUNTIME: &[u8] = include_bytes!(env!("CRIMSONSKIESFIX_BUNDLED_DLL"));
 #[cfg(feature="sdl3-probe-install")]
 const BUNDLED_SDL3: &[u8] = include_bytes!(env!("CRIMSONSKIESFIX_SDL3_DLL"));
@@ -34,17 +34,15 @@ const BUNDLED_SDL3: &[u8] = include_bytes!(env!("CRIMSONSKIESFIX_SDL3_DLL"));
 const SDL3_LICENSE: &str = include_str!("../third_party/SDL3-LICENSE.txt");
 #[cfg(all(feature="winmm-split-install",not(feature="unified-fix-install")))]
 const BUNDLED_CORE: &[u8] = include_bytes!(env!("CRIMSONSKIESFIX_BUNDLED_CORE_DLL"));
-const RUNTIME_DLL: &str = if cfg!(feature="unified-fix-install") {"fix.dll"}
-    else if cfg!(feature="import-alias-install") {"CSFIX.dll"}
-    else if cfg!(feature="winmm-installer") {"winmm.dll"} else {"ddraw.dll"};
-const GAME_FOLDER: &str = if cfg!(feature="unified-fix-install") {"game"}
-    else if cfg!(feature="winmm-split-install") {"crimsonskies"} else {"CrimsonSkiesFix"};
+const RUNTIME_DLL: &str = "fix.dll";
+const GAME_FOLDER: &str = "game";
+#[cfg(all(feature="winmm-split-install",not(feature="unified-fix-install")))]
 const PATCH_FOLDER: &str = "crimsonskiesfix";
+#[cfg(any(test,all(feature="winmm-split-install",not(feature="unified-fix-install"))))]
 const CORE_DLL: &str = "CrimsonSkiesFix.dll";
 
 fn patch_dir(game:&Path)->PathBuf{
-    if cfg!(feature="unified-fix-install"){game.parent().unwrap_or(game).to_path_buf()}
-    else if cfg!(feature="winmm-split-install"){game.join(PATCH_FOLDER)}else{game.to_path_buf()}
+    game.parent().unwrap_or(game).to_path_buf()
 }
 fn ensure_patch_dir(game:&Path)->Result<PathBuf,String>{
     let dir=patch_dir(game);
@@ -55,14 +53,11 @@ fn ensure_patch_dir(game:&Path)->Result<PathBuf,String>{
     Ok(dir)
 }
 // The unified layout keeps generated documentation out of the launcher root.
-// Legacy build variants retain their existing layout unchanged.
 fn docs_dir(game:&Path)->PathBuf{
-    let parent=patch_dir(game);
-    if cfg!(feature="unified-fix-install"){parent.join("docs")}else{parent}
+    patch_dir(game).join("docs")
 }
 fn ensure_docs_dir(game:&Path)->Result<PathBuf,String>{
     let parent=ensure_patch_dir(game)?;
-    if !cfg!(feature="unified-fix-install"){return Ok(parent);}
     let dir=parent.join("docs");
     if !directory(&dir){
         if any_entry(&dir){return Err(format!("unsafe documentation directory: {}",dir.display()));}
@@ -88,25 +83,10 @@ fn bundled_core_matches(game:&Path)->bool{
 #[cfg(any(not(feature="winmm-split-install"),feature="unified-fix-install"))]
 fn bundled_core_matches(_game:&Path)->bool{true}
 
-#[cfg(not(feature="winmm-installer"))]
-const README: &str = include_str!("../../README.md");
-#[cfg(all(feature="winmm-installer",not(feature="winmm-split-install")))]
-const README: &str = include_str!("../README-winmm-candidate.md");
-#[cfg(all(feature="winmm-split-install",not(feature="import-alias-install")))]
-const README: &str = include_str!("../README-winmm-split.md");
-#[cfg(all(feature="import-alias-install",not(feature="unified-fix-install")))]
-const README: &str = include_str!("../README-import-alias.md");
-#[cfg(all(feature="unified-fix-install",not(feature="native-fr-cd")))]
-const README: &str = include_str!("../README-unified.md");
-#[cfg(all(feature="native-fr-cd",not(feature="native-usde-updater")))]
-const README: &str = include_str!("../README-native-fr.md");
-#[cfg(all(feature="native-usde-updater",not(feature="sdl3-probe-install")))]
-const README: &str = include_str!("../README-native-usde.md");
-#[cfg(feature="sdl3-probe-install")]
 const README: &str = include_str!("../../../README.md");
 const EXAMPLE_INI: &str = include_str!("../../CrimsonSkiesFix/CrimsonSkiesFix.ini.example");
 const LICENSE: &str = include_str!("../../../LICENSE");
-const VERSION: &str = if cfg!(feature="sdl3-probe-install") {"1.2.0"} else if cfg!(feature="winmm-installer") {"1.1.0-rc.1"} else {env!("CARGO_PKG_VERSION")};
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: &str = env!("CRIMSONSKIESFIX_COMMIT");
 // Installer/diagnostic reports are never written into the DLL's gameplay log.
 const INSTALLER_LOG: &str = "CrimsonSkiesFix_installer.log";
@@ -777,23 +757,7 @@ fn run() -> Result<i32, String> {
         return Ok(0);
     }
     if args.len() == 1 && args[0] == "--version" {
-        if cfg!(feature="sdl3-probe-install"){
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=game/fix.dll NATIVE US/DE LOCAL UPDATE 1.02 SDL3", &COMMIT[..8]);
-        }else if cfg!(feature="native-usde-updater"){
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=game/fix.dll NATIVE US/DE LOCAL UPDATE 1.02 EXPERIMENTAL", &COMMIT[..8]);
-        }else if cfg!(feature="native-fr-cd"){
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=game/fix.dll NATIVE FR 1.02 EXPERIMENTAL", &COMMIT[..8]);
-        }else if cfg!(feature="unified-fix-install"){
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=game/fix.dll native_winmm=yes EXPERIMENTAL UNIFIED", &COMMIT[..8]);
-        }else if cfg!(feature="import-alias-install"){
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=CSFIX.dll+crimsonskiesfix/CrimsonSkiesFix.dll native_winmm=yes EXPERIMENTAL IMPORT ALIAS", &COMMIT[..8]);
-        }else if cfg!(feature="winmm-split-install"){
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=winmm.dll+crimsonskiesfix/CrimsonSkiesFix.dll EXPERIMENTAL SPLIT", &COMMIT[..8]);
-        }else if cfg!(feature="winmm-installer") {
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=winmm.dll EXPERIMENTAL", &COMMIT[..8]);
-        } else {
-            println!("CrimsonSkiesFix {VERSION}-{} Windows-x86", &COMMIT[..8]);
-        }
+        println!("CrimsonSkiesFix {VERSION}-{} Windows-x86 runtime=game/fix.dll NATIVE US/DE LOCAL UPDATE 1.02 SDL3", &COMMIT[..8]);
         return Ok(0);
     }
     let inspect=args.first().is_some_and(|arg|arg=="--inspect");

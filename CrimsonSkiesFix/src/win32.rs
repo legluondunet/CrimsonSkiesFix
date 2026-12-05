@@ -196,8 +196,6 @@ pub fn launch_monitor_or_game_window(hwnd:Hwnd)->Option<Rect>{
 
 #[link(name = "kernel32")]
 extern "system" {
-    pub fn GetSystemDirectoryW(buffer:*mut u16,len:u32)->u32;
-    pub fn LoadLibraryW(path:*const u16)->*mut c_void;
     pub fn GetProcAddress(module:*mut c_void,name:*const c_char)->*const c_void;
     pub fn GetModuleFileNameW(module:*mut c_void,buffer:*mut u16,len:u32)->u32;
     pub fn GetModuleHandleExW(flags:u32,name_or_address:*const u16,module:*mut *mut c_void)->i32;

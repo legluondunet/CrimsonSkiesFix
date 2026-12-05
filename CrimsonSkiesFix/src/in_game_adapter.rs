@@ -324,7 +324,7 @@ fn post_gameplay_ui_transition(
 }
 struct Runtime {
     dd4:usize,
-    dd4_owner:Com, // strong COM parent ref for the entire experiment
+    _dd4_owner:Com, // owns a strong COM parent ref until Runtime is dropped
     hwnd:usize,
     monitor:win32::Rect, // DPI-logical HWND/Win32 coordinates
     render_client:(u32,u32), // native physical DirectDraw pixels
@@ -525,7 +525,7 @@ pub unsafe fn cooperative(dd4:*mut c_void,hwnd:Hwnd,flags:u32,
             false
         }
     }else{false};
-    *guard=Some(Runtime{dd4:dd4 as usize,dd4_owner:Com(dd4 as usize),hwnd:hwnd as usize,
+    *guard=Some(Runtime{dd4:dd4 as usize,_dd4_owner:Com(dd4 as usize),hwnd:hwnd as usize,
         monitor,render_client,generation:0,exposed:false,native_preparing:false,native_widescreen_ready,native_post_gameplay_ui:false,epoch:None});
     log("WINDOWED-GAME: DDSCL_NORMAL accepted on game DD4; awaiting mode and native HAL resource preflight");
     Some(hr)

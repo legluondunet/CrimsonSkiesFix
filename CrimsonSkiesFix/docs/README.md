@@ -12,6 +12,6 @@ The public installation and usage instructions are in the [root README](../../RE
 
 ## Technical background and historical records
 
-Other documents in this directory record earlier experiments, installation research, rendering and input analysis, validation and release preparation. They are retained at their original paths to avoid breaking historic PR and issue links. They may describe discontinued workflows, obsolete feature names or build targets; do not use them as current build instructions. The installer README variants are still conditionally included by its historical feature matrix and have not been removed.
+Other documents in this directory record earlier experiments, installation research, rendering and input analysis, validation and release preparation. They are retained at their original paths to avoid breaking historic PR and issue links. They may describe discontinued workflows, obsolete feature names or build targets; do not use them as current build instructions. The installer now requires the complete 1.2 configuration and embeds the root README. Old installer README variants remain as historical records. Other historical feature aliases are still used in the installer source and are intentionally not removed in this pass.
 
 No proprietary game content is distributed in these docs or build artifacts.

@@ -27,6 +27,7 @@ use crate::{log,win32};
 
 pub(crate) const ACTIVE_LIGHTING:usize=0x0064_B484;
 pub(crate) const PENDING_LIGHTING:usize=0x0064_8364;
+#[cfg(test)]
 const HIGH:u32=3;
 const MEDIUM:u32=2;
 const MARKER:&str="CrimsonSkiesFixLightingHighDefaultApplied";

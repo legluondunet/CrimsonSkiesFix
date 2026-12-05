@@ -7,6 +7,10 @@ mod sha256;
 use std::{env,fs,path::PathBuf};
 
 fn main() {
+    // The historical standalone installer targets were retired. Keep the
+    // existing 1.2 feature chain, and fail before packaging a partial build.
+    assert!(env::var_os("CARGO_FEATURE_SDL3_PROBE_INSTALL").is_some(),
+        "Only the complete 1.2 installer is supported on main; use default features or --features sdl3-probe-install");
     // Candidate CI provides the notices generated from the same locked metadata.
     // Local developer builds without this input are explicitly not release-ready.
     const NOTICES:&str="CRIMSONSKIESFIX_NOTICES_FILE";

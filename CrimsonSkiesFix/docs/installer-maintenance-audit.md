@@ -1,0 +1,9 @@
+# Installer maintenance audit (1.2)
+
+Baseline dd98c36a62a2e6ba4225d799e8bbb6243063c138. The current CI only builds the complete sdl3-probe-install feature chain; older standalone installer targets and runtime crates are retired. Cargo package version and its own lockfile entry are aligned to the existing public 1.2.0 identity. No external lockfile entry, dependency revision, or game/update data is changed. Default features select the exact existing CI configuration; build.rs rejects incomplete feature combinations. The separate private opt-in is not enabled by default or in CI.
+
+The public launcher now has fixed 1.2 runtime and game-folder names, current documentation routing and version text; the root README is its sole embedded guide. These are the previous active branches, with the old alternate labels removed. Historical README files are retained for reference. Other installer feature conditions remain because they span installation, validation and tests. No change to original-media requirements, authentication, CD handling, updater logic, checks, launch behavior, or migration policy. Do not remove historical installation tests solely because of names.
+
+Compiler audit: remove the two unused Win32 declarations left over from real_ddraw; keep constants used only by tests in test builds; rename the intentionally retained COM ownership field to make its lifetime role explicit, without changing its type or drop behavior. Keep the SDL3 sensor field and diagnostic probes until their complete behavior and optional device support have been reviewed. The alias launcher helper's standalone main is used by CI. Do not suppress warning classes globally.
+
+Validation: existing Windows x86 and synthetic Wine32 CI, full locked dependencies, package verification, one retained artifact. Check 404 runtime and 90 installer tests as the prior baseline. Published tag v1.2 and binaries remain unchanged. No real-game retest is implied.

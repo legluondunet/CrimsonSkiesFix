@@ -48,7 +48,7 @@ source = "git+https://github.com/legluondunet/unsafedisk.git?rev=a869653e85f3786
 
 [[package]]
 name = "crimsonskiesfix-launcher"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "cab",
  "crimson-patcher",
