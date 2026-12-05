@@ -36,13 +36,12 @@ From the current main branch:
 
 ## Safety and validation
 
-- The historical one-shot maintenance branch trigger has been retired. The policy test job has no permission to delete branches. Its main push-trigger
-  runs Python unit tests followed by a read-only inventory.
+- The historical one-shot maintenance branch trigger has been retired. The policy test job has no permission to delete branches. Every execution first runs Python unit tests and a read-only inventory; the deletion job depends on their success.
 - Before applying any deletion, the script refuses to run from any ref other
   than `refs/heads/main`, verifies the repository default is still `main`,
   and requires an explicit short-lived GitHub token authorization.
 - It fetches **all** current local branches and **all** open PRs (paginated),
-  and checks each candidate's SHA, protection and open-PR status once more
+  rejects missing or duplicate inventory identities, and checks each candidate's SHA, protection and open-PR status once more
   immediately before the deletion API call.
 - GitHub branch protection takes precedence over the cleanup; these blocked
   branches are listed in the workflow summary.

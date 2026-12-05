@@ -85,6 +85,20 @@ def github(repo, token, method, suffix):
     except (URLError, TimeoutError) as exc:
         raise RuntimeError(f"{method} {suffix}: {exc}") from exc
 
+def validate_unique_inventory(items, key):
+    """Reject malformed or duplicate identities before any destructive action."""
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise RuntimeError("Malformed inventory entry; no deletion")
+        value = item.get(key)
+        valid = (isinstance(value, str) and bool(value)) if key == "name" else (
+            type(value) is int and value > 0)
+        if not valid or value in seen:
+            raise RuntimeError(f"Missing or duplicate inventory {key}; no deletion")
+        seen.add(value)
+    return items
+
 def collect(repo, token, resource):
     """Fetch the entire collection; partial inventories never authorize deletion."""
     result = []
@@ -96,7 +110,8 @@ def collect(repo, token, resource):
             raise RuntimeError(f"Invalid GitHub list response for {resource}")
         result.extend(batch)
         if len(batch) < 100:
-            return result
+            key = 'name' if resource == '/branches' else 'number'
+            return validate_unique_inventory(result, key)
     raise RuntimeError("Pagination safety limit reached; no deletion")
 
 def still_safe(repo, token, old_branch, default):
@@ -112,8 +127,6 @@ def still_safe(repo, token, old_branch, default):
         return False, "default branch"
     if name in ARCHIVED_BRANCHES:
         return False, "explicitly retained research archive"
-    owner = repo.split("/", 1)[0]
-    query = quote(owner + ":" + name, safe="")
     # Fetch ALL open PRs. A branch can become a newly selected BASE
     # of an unrelated open PR without becoming its head.
     related = collect(repo, token, "/pulls?state=open")
@@ -215,6 +228,18 @@ class PolicyTests(unittest.TestCase):
         self.pr = {"number": 123, "state": "open",
                    "head": {"ref": "feature/sample",
                             "repo": {"full_name": self.repo}}}
+
+    def test_duplicate_or_incomplete_inventory_is_rejected(self):
+        for entries, key in [
+            ([{"name": "a"}, {"name": "a"}], "name"),
+            ([{"name": ""}], "name"),
+            ([{"number": 1}, {"number": 1}], "number"),
+            ([{"number": None}], "number"),
+        ]:
+            with self.assertRaises(RuntimeError):
+                validate_unique_inventory(entries, key)
+        self.assertEqual(validate_unique_inventory([{"number": 1}, {"number": 2}], "number"),
+                         [{"number": 1}, {"number": 2}])
 
     def test_main_is_always_kept(self):
         self.assertEqual(decision(dict(self.b, name="main"), set(), "main"),

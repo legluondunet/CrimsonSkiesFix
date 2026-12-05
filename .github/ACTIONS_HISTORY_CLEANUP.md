@@ -24,21 +24,20 @@ the ZIP build artifacts attached to them.
 
 On 17 Nov 2026 the explicitly protected Windows x86 build was artifact
 `14343959078` in run `44119944628`, from commit `be4e88da`.
-This is the historical one-shot branch policy. The current main policy
+The historical one-shot branch policy is now retired. The current main policy
 selects the newest successful build while keeping both official v1.2 runs.
 A missing or incomplete inventory stops deletion.
 
 ## Execution
 
-- A one-time push to the dedicated maintenance branch initiates the initial
-  purge after the policy's unit tests succeed.
+- The historical one-shot branch trigger is removed. Apply is restricted to `main` and follows passing policy tests.
 - On `main`, the workflow schedules a purge every Sunday at **04:53 UTC**.
 - Use **Actions → Prune old GitHub Actions runs → Run workflow** to inspect
   a `dry_run=true` (default) inventory, or `dry_run=false` to apply a
   cleanup manually.
 - The deletion job has the minimum required `actions:write` token permission.
 - The script inventories all runs before deleting, refuses partial/duplicated
-  inventories, handles GitHub rate limits, and verifies the protected artifact
+  inventories, handles GitHub rate limits, skips runs that were restarted after inventory, and verifies the protected artifact
   and run again at completion. Progress and exact deletion counts are printed
   in the workflow logs and Job Summary.
 

@@ -22,7 +22,6 @@ RELEASE_BUILD_ARTIFACT = 15897086157
 RELEASE_BUILD_RUN = 47439845656
 RELEASE_PUBLISH_RUN = 47442220883
 RELEASE_PROTECTED_RUNS = frozenset({RELEASE_BUILD_RUN, RELEASE_PUBLISH_RUN})
-ONE_SHOT_BRANCH = "refs/heads/maintenance/purge-old-workflow-runs-20261117"
 
 def choose_build(artifacts, successful_run_ids=None):
     """Choose a nonempty, associated candidate; production calls require successful CI."""
@@ -54,6 +53,14 @@ def deletion_targets(runs, protected_run_ids):
         if run.get("status") == "completed" and
         run["id"] not in protected_run_ids
     ]
+
+def same_completed_attempt(snapshot, current):
+    """Do not delete a run that was re-run after the inventory snapshot."""
+    return (snapshot.get("id") == current.get("id")
+            and snapshot.get("status") == current.get("status") == "completed"
+            and type(snapshot.get("run_attempt")) is int
+            and snapshot["run_attempt"] > 0
+            and snapshot["run_attempt"] == current.get("run_attempt"))
 
 def complete_inventory(items, expected_count):
     ids = [item["id"] for item in items]
@@ -144,8 +151,8 @@ def prune(apply):
     if apply:
         if os.getenv("ALLOW_RUN_DELETION") != "YES":
             raise RuntimeError("Explicit workflow authorization missing")
-        if os.getenv("GITHUB_REF") not in ("refs/heads/main", ONE_SHOT_BRANCH):
-            raise RuntimeError("Deletion is only permitted from main or approved one-shot branch")
+        if os.getenv("GITHUB_REF") != "refs/heads/main":
+            raise RuntimeError("Deletion is only permitted from main")
 
     api = GitHub(token)
     artifact_list, artifact_total = api.list_all("/actions/artifacts")
@@ -160,11 +167,6 @@ def prune(apply):
     if protected_artifact is None:
         raise RuntimeError("No unexpired unified Windows x86 build from successful CI to preserve; no deletion")
     build_run_id = int(protected_artifact["workflow_run"]["id"])
-    if os.getenv("GITHUB_REF") == ONE_SHOT_BRANCH:
-        if (protected_artifact["id"] != ORIGINAL_PROTECTED_ARTIFACT or
-                build_run_id != ORIGINAL_PROTECTED_RUN):
-            raise RuntimeError("The originally requested build is not the latest; "
-                               "no one-shot deletion without a new inventory")
 
     if not valid_inventory(all_runs, total, build_run_id):
         raise RuntimeError("Incomplete/duplicated run inventory or missing build run; no deletion")
@@ -194,9 +196,15 @@ def prune(apply):
     summary(lines + ["Deletion started; progress is recorded in the run log."])
 
     deleted = 0
+    skipped = []
     failed = []
     for index, run in enumerate(targets, start=1):
         try:
+            current = api.call("GET", f"/actions/runs/{run['id']}")
+            if not isinstance(current, dict) or not same_completed_attempt(run, current):
+                skipped.append(run["id"])
+                print(f"RUN_CLEANUP_SKIP run={run['id']}: no longer the same completed attempt", flush=True)
+                continue
             api.call("DELETE", f"/actions/runs/{run['id']}")
             deleted += 1
             if deleted % 100 == 0:
@@ -223,6 +231,7 @@ def prune(apply):
     final = [
         "## GitHub Actions cleanup result",
         f"- Deleted runs: **{deleted}**",
+        f"- Changed or active attempts skipped: **{len(skipped)}**",
         f"- Errors: **{len(failed)}**",
         f"- Protected build run preserved: \u0060{build_run_id}\u0060",
         f"- Protected build artifact preserved: \u0060{protected_artifact['id']}\u0060",
@@ -244,6 +253,13 @@ class UnitTests(unittest.TestCase):
                      "size_in_bytes": 739449,
                      "created_at": "2026-11-17T15:57:52Z",
                      "workflow_run": {"id": ORIGINAL_PROTECTED_RUN}}
+    def test_recheck_refuses_rerun_or_incomplete_metadata(self):
+        snapshot = {"id": 10, "status": "completed", "run_attempt": 1}
+        self.assertTrue(same_completed_attempt(snapshot, dict(snapshot)))
+        self.assertFalse(same_completed_attempt(snapshot, dict(snapshot, status="queued")))
+        self.assertFalse(same_completed_attempt(snapshot, dict(snapshot, run_attempt=2)))
+        self.assertFalse(same_completed_attempt(snapshot, {"id": 10, "status": "completed"}))
+        self.assertFalse(same_completed_attempt(snapshot, dict(snapshot, id=11)))
     def test_protects_latest_unified_build(self):
         old = dict(self.last, id=1, created_at="2026-10-01T00:00:00Z")
         self.assertEqual(choose_build([old, self.last])["id"], self.last["id"])
