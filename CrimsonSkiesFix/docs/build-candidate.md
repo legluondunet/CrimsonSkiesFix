@@ -2,8 +2,9 @@
 
 Use the exact commit given in the candidate archive's SOURCE-INFO.txt.
 This is a test-only build, not a publication recipe or legal authorization.
-The canonical CI recipe is .github/workflows/unified-fix-prototype.yml at
-that commit. The installer and runtime Cargo.lock files must remain unchanged.
+The canonical CI recipe is the BuildRecipe URL in SOURCE-INFO.txt at that
+exact commit. The maintained recipe on main is .github/workflows/build.yml;
+older releases and candidates retain their original workflow paths. The installer and runtime Cargo.lock files must remain unchanged.
 Build inputs must not include game media, Microsoft updater binaries or
 private owner-only embedded data.
 

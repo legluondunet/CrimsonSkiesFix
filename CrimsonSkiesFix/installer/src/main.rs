@@ -11,7 +11,6 @@ mod error_dialog;
 #[cfg(all(feature="winmm-split-install",not(feature="import-alias-install")))]
 mod split_process_probe;
 #[cfg(feature="import-alias-install")]
-#[path="../../loader-winmm/src/bin/alias_import_launcher.rs"]
 mod alias_import_launcher;
 
 use std::{

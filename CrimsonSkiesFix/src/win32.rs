@@ -502,16 +502,6 @@ pub fn crash_blt_trace_path()->Option<PathBuf> {
     Some(path)
 }
 
-pub unsafe fn real_ddraw()->Option<*mut c_void> {
-    let mut path=[0u16;32768];
-    let n=GetSystemDirectoryW(path.as_mut_ptr(),path.len() as u32) as usize;
-    if n==0 || n+11>=path.len(){return None;}
-    let suffix:Vec<u16>="\\ddraw.dll".encode_utf16().chain(std::iter::once(0)).collect();
-    path[n..n+suffix.len()].copy_from_slice(&suffix);
-    let handle=LoadLibraryW(path.as_ptr());
-    if handle.is_null(){None}else{Some(handle)}
-}
-
 pub unsafe fn system_export(handle:*mut c_void,name:&[u8])->*const c_void {
     GetProcAddress(handle,name.as_ptr().cast())
 }

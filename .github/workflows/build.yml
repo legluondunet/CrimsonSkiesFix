@@ -1,27 +1,23 @@
-name: Experimental unified single-DLL CrimsonSkiesFix (NOT RELEASE)
+name: Build and validate CrimsonSkiesFix (x86)
 
 on:
   push:
     branches: [main]
     paths:
       - 'CrimsonSkiesFix/runtime-unified/**'
-      - 'CrimsonSkiesFix/loader-alias/tools/**'
       - 'CrimsonSkiesFix/src/**'
       - 'CrimsonSkiesFix/assets/controls/**'
       - 'CrimsonSkiesFix/tools/**'
       - 'CrimsonSkiesFix/installer/**'
-      - 'CrimsonSkiesFix/loader-winmm/src/bin/alias_import_*.rs'
-      - '.github/workflows/unified-fix-prototype.yml'
+      - '.github/workflows/build.yml'
   pull_request:
     paths:
       - 'CrimsonSkiesFix/runtime-unified/**'
-      - 'CrimsonSkiesFix/loader-alias/tools/**'
       - 'CrimsonSkiesFix/src/**'
       - 'CrimsonSkiesFix/assets/controls/**'
       - 'CrimsonSkiesFix/tools/**'
       - 'CrimsonSkiesFix/installer/**'
-      - 'CrimsonSkiesFix/loader-winmm/src/bin/alias_import_*.rs'
-      - '.github/workflows/unified-fix-prototype.yml'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 # Keep only the newest validation when the feature branch advances quickly.
@@ -128,9 +124,9 @@ jobs:
       - name: Verify exact DirectDraw export surface and no static WinMM/DDraw dependencies
         shell: pwsh
         run: |
-          python loader-alias/tools/test_verify_alias_pe.py -v
+          python tools/test_verify_alias_pe.py -v
           if($LASTEXITCODE -ne 0){throw 'PE parser tests failed'}
-          python loader-alias/tools/verify_alias_pe.py --unified runtime-unified/target/i686-pc-windows-msvc/release/fix.dll
+          python tools/verify_alias_pe.py --unified runtime-unified/target/i686-pc-windows-msvc/release/fix.dll
           if($LASTEXITCODE -ne 0){throw 'Unified runtime import/export gate failed'}
       - name: Compile and test unified installer with only fix.dll embedded
         shell: pwsh
@@ -181,9 +177,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force 'unified-synthetic-smoke' | Out-Null
-          rustc --edition 2021 --target i686-pc-windows-msvc --cfg 'feature="unified-fix-install"' -C target-feature=+crt-static -C panic=abort -o unified-synthetic-smoke/alias_import_launcher.exe loader-winmm/src/bin/alias_import_launcher.rs
+          rustc --edition 2021 --target i686-pc-windows-msvc --cfg 'feature="unified-fix-install"' -C target-feature=+crt-static -C panic=abort -o unified-synthetic-smoke/alias_import_launcher.exe installer/src/alias_import_launcher.rs
           if($LASTEXITCODE -ne 0){throw 'Standalone unified import launcher could not compile'}
-          rustc --edition 2021 --target i686-pc-windows-msvc --cfg unified_alias -C target-feature=+crt-static -C panic=abort -o unified-synthetic-smoke/alias_import_fixture.exe loader-winmm/src/bin/alias_import_fixture.rs
+          rustc --edition 2021 --target i686-pc-windows-msvc --cfg unified_alias -C target-feature=+crt-static -C panic=abort -o unified-synthetic-smoke/alias_import_fixture.exe installer/tests/fixtures/alias_import_fixture.rs
           if($LASTEXITCODE -ne 0){throw 'Synthetic x86 WinMM/DDraw fixture could not compile'}
           Copy-Item runtime-unified/target/i686-pc-windows-msvc/release/fix.dll unified-synthetic-smoke/
           $launcher=(Resolve-Path 'unified-synthetic-smoke/alias_import_launcher.exe').Path
@@ -216,7 +212,7 @@ jobs:
           @("Source=https://github.com/legluondunet/CrimsonSkiesFix/tree/$env:CRIMSONSKIESFIX_COMMIT",
             "DependencySource=https://github.com/legluondunet/unsafedisk/tree/a869653e85f3786fdb82f9f9856d7b14bd25d585",
             "DependencyRetentionRef=https://github.com/legluondunet/unsafedisk/tree/dependency/crimsonskiesfix-1.1",
-            "BuildRecipe=https://github.com/legluondunet/CrimsonSkiesFix/blob/$env:CRIMSONSKIESFIX_COMMIT/.github/workflows/unified-fix-prototype.yml",
+            "BuildRecipe=https://github.com/legluondunet/CrimsonSkiesFix/blob/$env:CRIMSONSKIESFIX_COMMIT/.github/workflows/build.yml",
             "BuildInstructions=https://github.com/legluondunet/CrimsonSkiesFix/blob/$env:CRIMSONSKIESFIX_COMMIT/CrimsonSkiesFix/docs/build-candidate.md",
             "Target=i686-pc-windows-msvc",
             "Feature=$env:INSTALLER_FEATURE",
