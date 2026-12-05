@@ -12,13 +12,9 @@ path = "../src/lib.rs"
 crate-type = ["cdylib"]
 
 [features]
-# Compatibility feature names remain for the shared source cfgs. Only unified
-# builds are supported; build.rs rejects non-unified configurations.
+# Only the unified runtime is supported. SDL3 remains an optional build feature.
 default = ["unified-fix-dll"]
-winmm-bootstrap = []
-winmm-split-runtime = ["winmm-bootstrap"]
-import-alias-bootstrap = ["winmm-split-runtime"]
-unified-fix-dll = ["import-alias-bootstrap"]
+unified-fix-dll = []
 sdl3-probe = ["unified-fix-dll"]
 
 [dependencies]

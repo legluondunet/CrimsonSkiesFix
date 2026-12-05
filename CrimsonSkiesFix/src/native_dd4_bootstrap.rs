@@ -55,9 +55,7 @@ unsafe extern "C" fn on_game_mode_setup()->u32{
                 // only if the native vtable slots still contain the originals
                 // we recorded earlier. Any foreign or recycled table is left
                 // untouched; the usual observer will then fail closed.
-                #[cfg(feature="winmm-bootstrap")]
                 let rearm=modern_ddraw_hooks::try_rearm_native_game_dd4(dd4);
-                #[cfg(feature="winmm-bootstrap")]
                 if count<12 {
                     match rearm {
                         Ok(n)=>log(&format!(
@@ -71,7 +69,6 @@ unsafe extern "C" fn on_game_mode_setup()->u32{
                 modern_ddraw_hooks::observe_modern_ddraw(dd4,"IDirectDraw4");
                 if count<12{
                     log("NATIVE-BOOTSTRAP: game DD4 owner intercepted before SetCooperativeLevel and SetDisplayMode; windowed adapter eligible (not yet exposed)");
-                    #[cfg(feature="winmm-bootstrap")]
                     {
                         // Owner's real native Win11 session can render while
                         // repeating all-false COM hook installation results.
@@ -120,7 +117,6 @@ pub fn install()->bool {
     // mode. The later game-owned HWND must independently prove its monitor
     // and DPI-physical dimensions before exposing any virtual DD4 graph.
     if win32::physical_primary_monitor_dimensions().is_none(){
-        #[cfg(feature="winmm-split-runtime")]
         {
             // Preserve the original fail-closed policy on a single monitor
             // when its physical display API unexpectedly fails.
@@ -129,11 +125,6 @@ pub fn install()->bool {
                 return false;
             }
             log("NATIVE-BOOTSTRAP: multi-monitor Windows; split mode defers exact DPI-physical target selection until authenticated game HWND (no display chosen now)");
-        }
-        #[cfg(not(feature="winmm-split-runtime"))]
-        {
-            log("NATIVE-BOOTSTRAP: physical one-monitor mode unavailable; refusing game code hook");
-            return false;
         }
     }
     unsafe{

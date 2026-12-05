@@ -110,8 +110,7 @@ type ScriptFn=unsafe extern "system" fn(usize,usize,*const u32)->u32;
 unsafe extern "system" fn ui_data_passthrough(a:usize,b:usize,command:*const u32)->u32{
     // Read only what original uiData reads unconditionally:
     // op [command+0], parameter [command+4].
-    let split_default_context=cfg!(feature="winmm-split-runtime") &&
-        crate::menu_video_probe::legacy_ui_active() &&
+    let split_default_context=crate::menu_video_probe::legacy_ui_active() &&
         crate::menu_scene::main_menu_was_seen() &&
         crate::menu_gos_event::preferences_transaction_active();
     let maybe=if (is_menu_trace_enabled() || split_default_context) && !command.is_null(){
@@ -123,7 +122,6 @@ unsafe extern "system" fn ui_data_passthrough(a:usize,b:usize,command:*const u32
     // Proposal is applied only to the pending lighting DWORD, once,
     // and only after verifying the exact EXE instruction preimages.
     // No effect on the original game UI when Log=0 on 1.0/monolithic 1.1.
-    #[cfg(feature="winmm-split-runtime")]
     if matches!(maybe,Some((0x855,0))) {
         crate::lighting_default::before_video_get();
     }
@@ -234,9 +232,6 @@ unsafe fn patch_registration(site:usize,expected:[u8;5],new_callback:usize)->boo
 pub unsafe fn install()->(bool,bool){
     if GetModuleHandleW(ptr::null()) as usize!=IMAGE_BASE {
         log("MENU-GOS-UI: image base mismatch; observers disabled");
-        return (false,false);
-    }
-    if !crate::cfg().log_enabled && !cfg!(feature="winmm-split-runtime") {
         return (false,false);
     }
     let data=patch_registration(UI_DATA_SITE,UI_DATA_BYTES,ui_data_passthrough as *const () as usize);

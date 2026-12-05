@@ -421,8 +421,7 @@ pub unsafe fn cooperative(dd4:*mut c_void,hwnd:Hwnd,flags:u32,
     // unrelated screen even when the game launches on the other one.
     // Resolve once at the first game-owned DD4 cooperative request, before
     // the original exclusive mode setup is permitted to alter geometry.
-    let selected_monitor=if cfg!(feature="winmm-split-runtime") &&
-        crate::diagnostics::is_native_windows(){
+    let selected_monitor=if crate::diagnostics::is_native_windows(){
         win32::monitor_for_game_window(hwnd)
     }else{
         win32::launch_monitor_or_game_window(hwnd)
@@ -435,7 +434,6 @@ pub unsafe fn cooperative(dd4:*mut c_void,hwnd:Hwnd,flags:u32,
         log("WINDOWED-GAME: rejected game HWND; original exclusive path retained");
         return None;
     };
-    #[cfg(feature="winmm-split-runtime")]
     if crate::diagnostics::is_native_windows(){
         log("WINDOWED-GAME: split native target selected from authenticated game-owned HWND (not cursor or primary display)");
     }
@@ -455,11 +453,7 @@ pub unsafe fn cooperative(dd4:*mut c_void,hwnd:Hwnd,flags:u32,
         // Win32 HWND coordinates can be DPI-logical even when the DD4 HAL
         // renders at physical monitor pixels. This selection is unchanged
         // from the owner-validated nonexclusive native Windows path.
-        let physical=if cfg!(feature="winmm-split-runtime"){
-            win32::physical_monitor_dimensions_for_game_window(hwnd)
-        }else{
-            win32::physical_primary_monitor_dimensions()
-        };
+        let physical=win32::physical_monitor_dimensions_for_game_window(hwnd);
         let Some(physical)=physical else{
             if strict_native_nonexclusive(){
                 log("NATIVE-STRICT-BORDERLESS: physical monitor unknown; exclusive cooperative request REJECTED");
@@ -759,7 +753,6 @@ pub unsafe fn display_mode(dd4:*mut c_void,w:u32,h:u32,bpp:u32,
             // A/B: update original EXE H/W global ONLY after the virtual
             // native DD4 graph and game-owned HWND have been validated.
             // Never affects original 4:3 menus, and disabled by default.
-            #[cfg(feature="winmm-bootstrap")]
             crate::native_widescreen::after_virtual_mode_camera_aspect(
                 w,h,native_3d && runtime.native_widescreen_ready
             );
@@ -769,11 +762,7 @@ pub unsafe fn display_mode(dd4:*mut c_void,w:u32,h:u32,bpp:u32,
             // native virtual mode transition. A successful virtual Blt is
             // not proof that another module did not switch the OS display.
             if crate::cfg().native_dd4_bootstrap && crate::diagnostics::is_native_windows() {
-                let observed=if cfg!(feature="winmm-split-runtime"){
-                    win32::physical_monitor_dimensions_for_game_window(runtime.hwnd as Hwnd)
-                }else{
-                    win32::physical_primary_monitor_dimensions()
-                };
+                let observed=win32::physical_monitor_dimensions_for_game_window(runtime.hwnd as Hwnd);
                 log(&format!(
                     "NATIVE-DESKTOP-VERIFY: virtual_mode={}x{}x{} physical_screen={observed:?} expected_screen={:?} retained={} (read-only)",
                     w,h,bpp,runtime.render_client,observed==Some(runtime.render_client)
@@ -1394,7 +1383,6 @@ pub unsafe fn create_surface(dd4:*mut c_void,d:*mut c_void,out:*mut *mut c_void,
 /// coordinate diagnosis. Never infer the active raster from the monitor:
 /// the 800x600 menu/movie epoch uses the SAME physical output monitor.
 /// try_lock avoids reentrant COM deadlocks; a busy lock means NO probe.
-#[cfg(feature="winmm-bootstrap")]
 pub(crate) fn active_verified_widescreen_gameplay_raster()->Option<(u32,u32)>{
     let config=crate::cfg();
     if config.force_4_by_3 || !config.native_3d_widescreen ||

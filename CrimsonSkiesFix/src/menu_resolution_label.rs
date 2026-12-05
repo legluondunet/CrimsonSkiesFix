@@ -38,7 +38,6 @@ const AFTER_CALL: [u8; 5] = [0x8B, 0x55, 0x08, 0x6A, 0x01];
 const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 const MAX_EVENTS: u32 = 4;
 static CHANGED_LABELS: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature="winmm-bootstrap")]
 static NATIVE_WINMM_LABEL_CALLS: AtomicU32 = AtomicU32::new(0);
 
 #[link(name = "kernel32")]
@@ -197,7 +196,6 @@ unsafe extern "C" fn format_resolution(
             if crate::cfg().force_4_by_3{"4:3"}else{"auto"}
         ));
     }
-    #[cfg(feature="winmm-bootstrap")]
     if crate::diagnostics::is_native_windows() &&
        NATIVE_WINMM_LABEL_CALLS.fetch_add(1,Ordering::Relaxed)<8 {
         log(&format!(

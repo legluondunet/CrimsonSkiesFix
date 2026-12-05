@@ -302,14 +302,8 @@ fn exe_directory()->Option<PathBuf> {
 
 pub fn project_path(name:&str)->Option<PathBuf> {
     // Fixed internal file names only; never insert user-controlled paths here.
-    // In split mode the active INI lives beside CrimsonSkiesFix.dll in the
-    // verified crimsonskies/crimsonskiesfix/ patch directory.
-    #[cfg(feature="unified-fix-dll")]
-    {organized_launcher_root(&dll_directory()?).map(|root|root.join(name))}
-    #[cfg(all(feature="winmm-split-runtime",not(feature="unified-fix-dll")))]
-    {Some(dll_directory()?.join(name))}
-    #[cfg(not(feature="winmm-split-runtime"))]
-    {Some(exe_directory()?.join(name))}
+    // The active INI is beside the launcher, one level above game/fix.dll.
+    organized_launcher_root(&dll_directory()?).map(|root|root.join(name))
 }
 
 fn regular_file(path:&Path)->bool {
@@ -475,66 +469,21 @@ fn dll_directory()->Option<PathBuf> {
     Some(PathBuf::from(OsString::from_wide(&buffer[..n])).parent()?.to_path_buf())
 }
 
-// Organized v1.1 layout: two parent levels from the *actual loaded*
-// CrimsonSkiesFix.dll, independent of the game working directory and launcher
-// filename. Do not follow symlink folders when choosing log destinations.
-#[cfg(feature="winmm-split-runtime")]
+// Unified layout: one parent level from the actual loaded game/fix.dll.
+// Never infer configuration/log paths from the current working directory
+// or follow symlink directories.
 fn organized_launcher_root(dll_dir:&Path)->Option<PathBuf>{
-    #[cfg(feature="unified-fix-dll")]
-    {
-        if !dll_dir.file_name()?.to_string_lossy().eq_ignore_ascii_case("game"){
-            return None;
-        }
-        let root=dll_dir.parent()?;
-        // The parent can be renamed or moved by its owner, but it must
-        // really contain the launcher. Never infer configuration/log paths
-        // from the current working directory or follow symlink directories.
-        return (safe_directory(dll_dir,false)&&safe_directory(root,false)&&
-            regular_file(&root.join("CrimsonSkiesFix.exe")))
-            .then(||root.to_path_buf());
-    }
-    #[cfg(not(feature="unified-fix-dll"))]
-    {
-    if !dll_dir.file_name()?.to_string_lossy().eq_ignore_ascii_case("crimsonskiesfix"){
+    if !dll_dir.file_name()?.to_string_lossy().eq_ignore_ascii_case("game"){
         return None;
     }
-    let game=dll_dir.parent()?;
-    if !game.file_name()?.to_string_lossy().eq_ignore_ascii_case("crimsonskies"){
-        return None;
-    }
-    let base=game.parent()?;
-    (safe_directory(dll_dir,false)&&safe_directory(game,false)&&safe_directory(base,false))
-        .then(||base.to_path_buf())
-    }
-}
-
-fn standalone_launcher_root(dll_dir:&Path)->Option<PathBuf>{
-    if !dll_dir.file_name()?.to_string_lossy().eq_ignore_ascii_case("CrimsonSkiesFix"){
-        return None;
-    }
-    let parent=dll_dir.parent()?;
-    let standard_launcher=regular_file(&parent.join("CrimsonSkiesFix.exe"));
-    // Test installers have a distinct filename so they cannot be confused
-    // with the v1.0 DirectDraw installer. Keep the same single gameplay log
-    // path when only the experimental launcher is present in the parent.
-    #[cfg(feature="winmm-bootstrap")]
-    let recognized_launcher=standard_launcher ||
-        regular_file(&parent.join("CrimsonSkiesFix-WinMM-1.1-TEST.exe"));
-    #[cfg(not(feature="winmm-bootstrap"))]
-    let recognized_launcher=standard_launcher;
-    if !safe_directory(parent,false) || !recognized_launcher{return None;}
-    Some(parent.to_path_buf())
+    let root=dll_dir.parent()?;
+    (safe_directory(dll_dir,false)&&safe_directory(root,false)&&
+        regular_file(&root.join("CrimsonSkiesFix.exe")))
+        .then(||root.to_path_buf())
 }
 
 fn log_directory()->Option<PathBuf> {
-    let dll_dir=dll_directory()?;
-    #[cfg(feature="unified-fix-dll")]
-    { return organized_launcher_root(&dll_dir); }
-    #[cfg(all(feature="winmm-split-runtime",not(feature="unified-fix-dll")))]
-    if let Some(root)=organized_launcher_root(&dll_dir){return Some(root);}
-    // Historical v1.0 and monolithic 1.1 installers retain their paths.
-    #[cfg(not(feature="unified-fix-dll"))]
-    {Some(standalone_launcher_root(&dll_dir).unwrap_or(dll_dir))}
+    organized_launcher_root(&dll_directory()?)
 }
 
 pub fn log_path()->Option<PathBuf> {
@@ -905,23 +854,6 @@ mod early_monitor_tests{
 #[cfg(test)]
 mod game_log_routing_tests {
     use super::*;
-    #[cfg(feature="winmm-split-runtime")]
-    #[cfg(not(feature="unified-fix-dll"))]
-    #[test]
-    fn organized_runtime_routes_gameplay_logs_two_directories_above_dll(){
-        let id=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root=std::env::temp_dir().join(format!(
-            "crimson-organized-log-{}-{id}",std::process::id()));
-        let game=root.join("crimsonskies");
-        let patch=game.join("crimsonskiesfix");
-        fs::create_dir_all(&patch).unwrap();
-        assert_eq!(organized_launcher_root(&patch),Some(root.clone()));
-        let other=root.join("something-else").join("crimsonskiesfix");
-        fs::create_dir_all(&other).unwrap();
-        assert_eq!(organized_launcher_root(&other),None);
-        fs::remove_dir_all(root).unwrap();
-    }
-    #[cfg(feature="unified-fix-dll")]
     #[test]
     fn unified_runtime_routes_ini_and_logs_to_parent_of_game(){
         let root=std::env::temp_dir().join(format!("unified-csf-{}-{}",std::process::id(),
@@ -936,18 +868,23 @@ mod game_log_routing_tests {
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
     #[test]
-    fn launcher_root_requires_exact_sibling_layout_and_regular_exe(){
+    fn unified_root_rejects_legacy_or_unrelated_layout_and_nonfile_launcher(){
         let id=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root=std::env::temp_dir().join(format!(
             "crimson-game-log-route-{}-{id}",std::process::id()));
-        let game=root.join("CrimsonSkiesFix");
+        let game=root.join("game");
+        let legacy=root.join("CrimsonSkiesFix");
         let wrong=root.join("DifferentGame");
-        fs::create_dir_all(&game).unwrap();
-        fs::create_dir_all(&wrong).unwrap();
-        assert!(standalone_launcher_root(&game).is_none());
-        fs::write(root.join("CrimsonSkiesFix.exe"),b"test-only fake exe").unwrap();
-        assert_eq!(standalone_launcher_root(&game),Some(root.clone()));
-        assert!(standalone_launcher_root(&wrong).is_none());
+        for dir in [&game,&legacy,&wrong]{fs::create_dir_all(dir).unwrap();}
+        assert!(organized_launcher_root(&game).is_none());
+        let launcher=root.join("CrimsonSkiesFix.exe");
+        fs::create_dir(&launcher).unwrap();
+        assert!(organized_launcher_root(&game).is_none());
+        fs::remove_dir(&launcher).unwrap();
+        fs::write(&launcher,b"test-only fake exe").unwrap();
+        assert_eq!(organized_launcher_root(&game),Some(root.clone()));
+        assert!(organized_launcher_root(&legacy).is_none());
+        assert!(organized_launcher_root(&wrong).is_none());
         fs::remove_dir_all(root).unwrap();
     }
 }

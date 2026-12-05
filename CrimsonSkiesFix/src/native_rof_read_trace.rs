@@ -19,11 +19,8 @@ static PATCH_READS:AtomicUsize=AtomicUsize::new(0);
 static BASE_READS:AtomicUsize=AtomicUsize::new(0);
 static OVERLAPS:AtomicUsize=AtomicUsize::new(0);
 static VIRTUAL:OnceLock<Option<gos_video_lock::VirtualVideo>>=OnceLock::new();
-#[cfg(feature="winmm-split-runtime")]
 static LIGHTING_OVERLAY:OnceLock<Option<gos_video_lock::VirtualVideo>>=OnceLock::new();
-#[cfg(feature="winmm-split-runtime")]
 static LIGHTING_OVERLAY_READS:AtomicUsize=AtomicUsize::new(0);
-#[cfg(feature="winmm-split-runtime")]
 static LIGHTING_OVERLAY_HEADER_MASK:AtomicUsize=AtomicUsize::new(0);
 static VIRTUAL_HEADER_MASK:AtomicUsize=AtomicUsize::new(0);
 static VIRTUAL_PAYLOAD_READS:AtomicUsize=AtomicUsize::new(0);
@@ -87,7 +84,6 @@ fn reference_files()->Option<References>{
     // Windows can load VIDEO.SCRIPT from the installed authenticated patch
     // overlay, never reaching the original archive's compressed member.
     // This additional read-only substitution fixes that observed route.
-    #[cfg(feature="winmm-split-runtime")]
     LIGHTING_OVERLAY.get_or_init(gos_video_lock::virtual_lighting_overlay_postimage);
     // Only the opt-in diagnostic reads/authenticates the larger original
     // archive. Normal [Debug] Log=0 startup remains unchanged.
@@ -312,7 +308,6 @@ fn virtualize_base_read(start:u64,buffer:&mut [u8],post:&gos_video_lock::Virtual
     if VIRTUAL_HEADER_MASK.load(Ordering::Acquire)!=0x0f{return;}
     if let Some((_offset,_size))=splice(start,buffer,post.data_at,&post.replacement){
         if VIRTUAL_PAYLOAD_READS.fetch_add(1,Ordering::Relaxed)==0{
-            #[cfg(feature="winmm-split-runtime")]
             if post.lighting_first_run {
                 crate::lighting_default::mark_verified_script_delivered();
             }
@@ -344,7 +339,6 @@ unsafe extern "system" fn observe_read(
             Archive::Base=>BASE_READS.fetch_add(1,Ordering::Relaxed),
         };
         let got=if result!=0 && !bytes_read.is_null(){Some(*bytes_read)}else{None};
-        #[cfg(feature="winmm-split-runtime")]
         if archive==Archive::Overlay && has_start && overlapped.is_null() &&
            !buffer.is_null() && got.is_some_and(|bytes|bytes<=length){
             if let (Some(post),Some(read))=(

@@ -66,7 +66,6 @@ pub(crate) unsafe fn replace_method(object:*mut c_void,index:usize,hook:usize)->
 /// An unrelated replacement / recycled COM vtable fails closed. The registry
 /// is never rewritten to treat an unfamiliar replacement as original.
 /// Rolls back any earlier slots if protection/patching fails.
-#[cfg(feature="winmm-bootstrap")]
 pub(crate) unsafe fn rearm_exact_registered_originals(
     object:*mut c_void, hooks:&[(usize,usize)]
 )->Result<usize,&'static str>{
@@ -105,7 +104,6 @@ pub(crate) unsafe fn rearm_exact_registered_originals(
     Ok(written.len())
 }
 
-#[cfg(feature="winmm-bootstrap")]
 fn classify_rearm_slot(current:usize,original:usize,hook:usize)->Option<bool>{
     if original==0 || hook==0 || original==hook || current==0 {return None;}
     if current==hook {Some(false)}
@@ -262,7 +260,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature="winmm-bootstrap")]
     #[test]
     fn guarded_rearm_preflight_requires_exact_old_function_not_foreign_hook(){
         assert_eq!(classify_rearm_slot(0x3000,0x1000,0x3000),Some(false));
@@ -271,7 +268,6 @@ mod tests {
         assert_eq!(classify_rearm_slot(0,0x1000,0x3000),None);
         assert_eq!(classify_rearm_slot(0x3000,0x3000,0x3000),None);
     }
-    #[cfg(feature="winmm-bootstrap")]
     #[test]
     fn guarded_rearm_refuses_unregistered_and_foreign_slots_without_writing(){
         let mut slots=[0x11usize,0x22usize,0x33usize];

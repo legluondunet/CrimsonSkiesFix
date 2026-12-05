@@ -175,7 +175,6 @@ unsafe extern "system" fn modern_create_surface(
 // runs. Re-arm ONLY where the actual slot still equals the original pointer
 // saved when we first installed that same callback. Never chain a foreign
 // pointer, probe speculative COM objects, or apply this to Wine/v1.0.
-#[cfg(feature="winmm-bootstrap")]
 pub(super) unsafe fn try_rearm_native_game_dd4(
     object:*mut c_void
 )->Result<usize,&'static str>{

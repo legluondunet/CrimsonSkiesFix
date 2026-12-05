@@ -37,9 +37,7 @@ extern "system" {
 // The game explicitly LoadLibraryA("DDRAW.DLL") on its dynamic path. Only
 // the real, already-loaded module handle may be redirected: NEVER route an
 // unrelated module's identically named symbol into CrimsonSkiesFix.
-#[cfg(feature="winmm-bootstrap")]
 const DDRAW_NAME:[u16;10]=[100,100,114,97,119,46,100,108,108,0];
-#[cfg(feature="winmm-bootstrap")]
 fn redirected_ddraw_function(
     api:&[u8],requested:usize,ddraw_module:usize,resolved:usize
 )->Option<usize>{
@@ -67,7 +65,6 @@ unsafe extern "system" fn observe_getproc(
     let mut returned=result;
     if !name.is_null() && (name as usize)>0xffff {
         let bytes=CStr::from_ptr(name).to_bytes();
-        #[cfg(feature="winmm-bootstrap")]
         {
             // Never LoadLibrary under a resolver callback; GetModuleHandleW
             // only checks an already-loaded backend. It can be Windows' DLL,
@@ -109,8 +106,7 @@ unsafe extern "system" fn observe_getproc(
 }
 
 pub fn install() {
-    if !diagnostics::is_native_windows() ||
-       (!crate::cfg().log_enabled && !cfg!(feature="winmm-bootstrap")) {return;}
+    if !diagnostics::is_native_windows() {return;}
     unsafe {
         let base=GetModuleHandleW(std::ptr::null()) as usize;
         if base==0 || base>usize::MAX-IAT_GETPROC_RVA {
@@ -132,11 +128,7 @@ pub fn install() {
             ORIGINAL.store(0,Ordering::Release);
             log("NATIVE-RESOLVE: GetProcAddress IAT observer failed to install");
         } else {
-            if cfg!(feature="winmm-bootstrap"){
-                log("NATIVE-WINMM-RESOLVE: game GetProcAddress IAT interception active; only successful named DDRAW resolutions from actual backend redirected");
-            }else{
-                log("NATIVE-RESOLVE: game PE32 GetProcAddress IAT observer installed (diagnostic only; all calls forwarded)");
-            }
+            log("NATIVE-WINMM-RESOLVE: game GetProcAddress IAT interception active; only successful named DDRAW resolutions from actual backend redirected");
         }
     }
 }
@@ -156,7 +148,6 @@ mod tests {
             assert!(!interesting_api(name));
         }
     }
-    #[cfg(feature="winmm-bootstrap")]
     #[test]
     fn only_real_ddraw_named_exports_may_reenter_winmm_hooks(){
         let backend=0x7a11_usize;

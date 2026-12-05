@@ -535,7 +535,6 @@ pub(crate) fn virtual_video_postimage()->Option<VirtualVideo>{
     // the displayed dropdown. This split-only, one-time override alters
     // only that exact assignment in the authenticated script delivered
     // to the process; CRIMSON.ROF and CRIMPTCH.ROF on disk are unchanged.
-    #[cfg(feature="winmm-split-runtime")]
     let (presentation_script,lighting_first_run)=
         if crate::lighting_default::one_time_script_eligible(){
             match crate::lighting_default::modify_verified_video_script(&modified){
@@ -546,8 +545,6 @@ pub(crate) fn virtual_video_postimage()->Option<VirtualVideo>{
                 },
             }
         }else{(modified.clone(),false)};
-    #[cfg(not(feature="winmm-split-runtime"))]
-    let (presentation_script,lighting_first_run)=(modified.clone(),false);
 
     // Preserve the member's exact compressed length regardless of locale:
     // the parser's other offsets and the ReadFile byte count remain intact.
@@ -570,7 +567,6 @@ pub(crate) fn virtual_video_postimage()->Option<VirtualVideo>{
 // The split runtime must intercept the *actual overlay ReadFile* instead.
 // Identical-length script and compressed payload preserve every original
 // descriptor, offset and file handle; nothing is written to either ROF.
-#[cfg(feature="winmm-split-runtime")]
 pub(crate) fn virtual_lighting_overlay_postimage()->Option<VirtualVideo>{
     if !crate::lighting_default::one_time_script_eligible(){return None;}
     let (_base,overlay)=paths().ok()?;
