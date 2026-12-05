@@ -2,9 +2,7 @@ name: Cleanup branches - keep main and open PR heads/bases
 
 on:
   push:
-    branches:
-      - main
-      - maintenance/safe-pr-branch-cleanup-20261117
+    branches: [main]
     paths:
       - '.github/scripts/cleanup_branches.py'
       - '.github/workflows/cleanup-branches.yml'

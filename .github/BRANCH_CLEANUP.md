@@ -7,6 +7,7 @@ runs every **Sunday at 03:31 UTC** and is also manually executable.
 
 **Keep:**
 - The repository's main/default branch (`main`).
+- The two explicitly retained research branches: `archive/smooth-menu-cursor-20261124` and `diagnostic/gos-menu-mouse-input-cadence-20261121`.
 - Every branch **in this repository** associated with at least one **open pull request**,
   even when the PR targets another base branch.
 - Branches covered by GitHub branch protection **cannot be deleted by this
@@ -26,7 +27,7 @@ remove the convenient branch pointers.
 
 ## Manual use
 
-After this PR is merged:
+From the current main branch:
 1. Actions → **Cleanup branches - keep main and open PRs** → Run workflow.
 2. Keep **dry_run=true** (default) and read the complete list in the job summary.
 3. Run again with **dry_run=false** to delete the candidates.
@@ -35,7 +36,7 @@ After this PR is merged:
 
 ## Safety and validation
 
-- The policy test job has no permission to delete branches. Its push-trigger
+- The historical one-shot maintenance branch trigger has been retired. The policy test job has no permission to delete branches. Its main push-trigger
   runs Python unit tests followed by a read-only inventory.
 - Before applying any deletion, the script refuses to run from any ref other
   than `refs/heads/main`, verifies the repository default is still `main`,
