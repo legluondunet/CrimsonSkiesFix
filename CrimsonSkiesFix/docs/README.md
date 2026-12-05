@@ -12,6 +12,7 @@ The public installation and usage instructions are in the [root README](../../RE
 - [Installer 1.2 maintenance audit](installer-maintenance-audit.md).
 - [Registry FFI and retired process probe](ffi-and-obsolete-probe-audit.md).
 - [Retired diagnostics and historical installer tests](retired-installer-diagnostics.md).
+- The shared INI template is [CrimsonSkiesFix.ini.example](../CrimsonSkiesFix/CrimsonSkiesFix.ini.example). Both the runtime and installer embed it directly; preserve LF line endings and review default changes together.
 
 ## Technical background and historical records
 

@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - 'CrimsonSkiesFix/runtime-unified/**'
+      - 'CrimsonSkiesFix/CrimsonSkiesFix/CrimsonSkiesFix.ini.example'
+      - '.gitattributes'
       - 'CrimsonSkiesFix/src/**'
       - 'CrimsonSkiesFix/assets/controls/**'
       - 'CrimsonSkiesFix/tools/**'

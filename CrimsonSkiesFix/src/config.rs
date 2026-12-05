@@ -4,24 +4,8 @@
 // display, FOV/HUD, GOS, first-image and platform compatibility fixes are
 // enabled by Config::default() without requiring an INI line. Previous user
 // INIs are never overwritten when upgrading.
-pub const DEFAULT_INI: &str = concat!(
-    "; CrimsonSkiesFix — optional user preferences (created once).\n",
-    "; Verified game compatibility fixes are built in and enabled automatically.\n",
-    "; Advanced diagnostics and GOS restoration are documented in README.md.\n",
-    "[Graphics]\n",
-    "; Game aspect ratio: auto (desktop) or 4:3 (centered pillarbox).\n",
-    "AspectRatio=auto\n",
-    "; Frame pacing target, 1-60 frames per second.\n",
-    "FPSLimit=60\n",
-    "\n",
-    "[Controls]\n",
-    "; auto: SDL3 for gamepads or no devices; native for flight/unknown devices.\n",
-    "InputMode=auto\n",
-    "\n",
-    "[Debug]\n",
-    "; Additional game diagnostics (0=off, 1=on).\n",
-    "Log=0\n",
-);
+// Shared with the installer; keep the example byte-identical to first-run defaults.
+pub const DEFAULT_INI: &str = include_str!("../CrimsonSkiesFix/CrimsonSkiesFix.ini.example");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputMode { Auto, Sdl3, Native }

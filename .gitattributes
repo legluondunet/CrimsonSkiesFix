@@ -2,3 +2,6 @@
 # Otherwise Windows checkout may silently convert LF to CRLF and pass a
 # Windows-only SHA comparison while the downloaded archive differs from Git.
 LICENSE text eol=lf
+
+# Both installer and runtime embed the same INI bytes.
+CrimsonSkiesFix/CrimsonSkiesFix/CrimsonSkiesFix.ini.example text eol=lf
