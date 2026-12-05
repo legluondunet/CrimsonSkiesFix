@@ -7,8 +7,12 @@ the ZIP build artifacts attached to them.
 ## Preservation and scope
 
 - Always preserve the workflow run containing the **newest unexpired**
-  `CrimsonSkiesFix-UNIFIED-X86-TEST-ONLY` artifact. It must be a nonempty ZIP
-  artifact with a valid workflow-run association.
+  `CrimsonSkiesFix-UNIFIED-X86-TEST-ONLY` artifact from completed successful CI.
+  It must be a nonempty ZIP artifact with a valid workflow-run association.
+  Artifacts with missing or null workflow-run metadata are not candidates.
+- Permanently preserve the official v1.2 build run `47439845656` and
+  publication run `47442220883`. Prefer the actual official build artifact
+  over redundant builds of its exact release commit.
 - Preserve the currently executing cleanup workflow run (which cannot
   safely delete itself).
 - Leave any other queued or running workflow jobs untouched until they are
@@ -20,9 +24,9 @@ the ZIP build artifacts attached to them.
 
 On 17 Nov 2026 the explicitly protected Windows x86 build was artifact
 `14343959078` in run `44119944628`, from commit `be4e88da`.
-The initial cleanup will abort before deletion if this artifact/run pair
-is no longer the newest. Later weekly runs select the newest by actual artifact
-creation date, so new builds replace the old one as the protected result.
+This is the historical one-shot branch policy. The current main policy
+selects the newest successful build while keeping both official v1.2 runs.
+A missing or incomplete inventory stops deletion.
 
 ## Execution
 

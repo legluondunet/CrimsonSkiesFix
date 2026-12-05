@@ -24,14 +24,16 @@ RELEASE_PUBLISH_RUN = 47442220883
 RELEASE_PROTECTED_RUNS = frozenset({RELEASE_BUILD_RUN, RELEASE_PUBLISH_RUN})
 ONE_SHOT_BRANCH = "refs/heads/maintenance/purge-old-workflow-runs-20261117"
 
-def choose_build(artifacts):
-    """Choose the newest unexpired production-candidate ZIP, never a smoke test."""
+def choose_build(artifacts, successful_run_ids=None):
+    """Choose a nonempty, associated candidate; production calls require successful CI."""
     matches = [
         a for a in artifacts
         if a.get("name") == BUILD_NAME
         and not a.get("expired", True)
-        and a.get("workflow_run", {}).get("id")
-        and int(a.get("size_in_bytes", 0)) > 0
+        and isinstance(a.get("workflow_run"), dict)
+        and a["workflow_run"].get("id")
+        and (successful_run_ids is None or a["workflow_run"]["id"] in successful_run_ids)
+        and int(a.get("size_in_bytes") or 0) > 0
     ]
     if not matches:
         return None
@@ -53,9 +55,12 @@ def deletion_targets(runs, protected_run_ids):
         run["id"] not in protected_run_ids
     ]
 
+def complete_inventory(items, expected_count):
+    ids = [item["id"] for item in items]
+    return expected_count >= 0 and len(ids) == len(set(ids)) and len(ids) >= expected_count
+
 def valid_inventory(runs, expected_count, protected):
-    ids = [item["id"] for item in runs]
-    return len(ids) == len(set(ids)) and len(ids) >= expected_count and protected in ids
+    return complete_inventory(runs, expected_count) and any(r["id"] == protected for r in runs)
 
 class GitHub:
     def __init__(self, token):
@@ -144,9 +149,16 @@ def prune(apply):
 
     api = GitHub(token)
     artifact_list, artifact_total = api.list_all("/actions/artifacts")
-    protected_artifact = choose_build(artifact_list)
+    if not complete_inventory(artifact_list, artifact_total):
+        raise RuntimeError("Incomplete/duplicated artifact inventory; no deletion")
+    all_runs, total = api.list_all("/actions/runs")
+    if not valid_inventory(all_runs, total, this_id):
+        raise RuntimeError("Incomplete/duplicated run inventory or missing cleanup run; no deletion")
+    successful_run_ids = {run["id"] for run in all_runs
+                          if run.get("status") == "completed" and run.get("conclusion") == "success"}
+    protected_artifact = choose_build(artifact_list, successful_run_ids)
     if protected_artifact is None:
-        raise RuntimeError("No unexpired unified Windows x86 build to preserve; no deletion")
+        raise RuntimeError("No unexpired unified Windows x86 build from successful CI to preserve; no deletion")
     build_run_id = int(protected_artifact["workflow_run"]["id"])
     if os.getenv("GITHUB_REF") == ONE_SHOT_BRANCH:
         if (protected_artifact["id"] != ORIGINAL_PROTECTED_ARTIFACT or
@@ -154,7 +166,6 @@ def prune(apply):
             raise RuntimeError("The originally requested build is not the latest; "
                                "no one-shot deletion without a new inventory")
 
-    all_runs, total = api.list_all("/actions/runs")
     if not valid_inventory(all_runs, total, build_run_id):
         raise RuntimeError("Incomplete/duplicated run inventory or missing build run; no deletion")
     indexed = {run["id"]: run for run in all_runs}
@@ -203,7 +214,7 @@ def prune(apply):
     kept_artifact = api.call("GET", f"/actions/artifacts/{protected_artifact['id']}")
     if kept_artifact is None or kept_artifact.get("expired"):
         raise RuntimeError("Protected compilation could not be verified after cleanup")
-    if kept_artifact.get("workflow_run", {}).get("id") != build_run_id:
+    if not isinstance(kept_artifact.get("workflow_run"), dict) or kept_artifact["workflow_run"].get("id") != build_run_id:
         raise RuntimeError("Protected build's workflow-run identity changed")
     api.call("GET", f"/actions/runs/{build_run_id}")
     for release_run_id in RELEASE_PROTECTED_RUNS:
@@ -240,6 +251,22 @@ class UnitTests(unittest.TestCase):
         smoke = dict(self.last, id=10, name="CrimsonSkiesFix-UNIFIED-SYNTHETIC-WINE-SMOKE")
         expired = dict(self.last, id=20, expired=True)
         self.assertEqual(choose_build([smoke, expired, self.last])["id"], self.last["id"])
+    def test_null_or_missing_workflow_run_is_ignored(self):
+        null = dict(self.last, id=99, workflow_run=None, created_at="2026-12-10")
+        missing = dict(self.last, id=100)
+        missing.pop("workflow_run")
+        malformed = dict(self.last, id=101, workflow_run="invalid")
+        self.assertIsNone(choose_build([null, missing, malformed]))
+        self.assertEqual(choose_build([null, missing, malformed, self.last])["id"], self.last["id"])
+    def test_only_successful_completed_build_can_be_selected(self):
+        newer = dict(self.last, id=99, created_at="2026-12-10", workflow_run={"id": 123})
+        self.assertEqual(choose_build([self.last, newer], {ORIGINAL_PROTECTED_RUN})["id"], self.last["id"])
+        self.assertIsNone(choose_build([newer], set()))
+    def test_artifact_inventory_must_be_complete_and_unique(self):
+        self.assertFalse(complete_inventory([{"id": 1}], 2))
+        self.assertFalse(complete_inventory([{"id": 1}, {"id": 1}], 2))
+        self.assertFalse(complete_inventory([], -1))
+        self.assertTrue(complete_inventory([{"id": 1}, {"id": 2}], 2))
     def test_missing_protected_build_blocks_prune(self):
         self.assertIsNone(choose_build([]))
     def test_protected_run_excluded(self):

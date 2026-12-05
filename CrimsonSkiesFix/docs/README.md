@@ -1,6 +1,6 @@
 # Developer documentation
 
-The public installation and usage instructions are in the [root README](../../README.md). The published 1.2 source is preserved at [v1.2](https://github.com/legluondunet/CrimsonSkiesFix/tree/v1.2). Current development uses the unified runtime and standalone installer only.
+The public installation and usage instructions are in the [root README](../../README.md). The published 1.2 source is preserved at [v1.2](https://github.com/legluondunet/CrimsonSkiesFix/tree/v1.2). Current development uses the unified runtime and standalone installer only. All build-affecting changes must use a validated pull request. The main branch does not automatically recompile a commit already validated in its PR; use the build workflow manually if a direct rebuild is needed.
 
 ## Current maintenance references
 

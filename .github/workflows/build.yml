@@ -1,15 +1,8 @@
 name: Build and validate CrimsonSkiesFix (x86)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'CrimsonSkiesFix/runtime-unified/**'
-      - 'CrimsonSkiesFix/src/**'
-      - 'CrimsonSkiesFix/assets/controls/**'
-      - 'CrimsonSkiesFix/tools/**'
-      - 'CrimsonSkiesFix/installer/**'
-      - '.github/workflows/build.yml'
+  # All build-affecting changes must use a validated PR; merging the exact
+  # validated head into main must not compile it a second time.
   pull_request:
     paths:
       - 'CrimsonSkiesFix/runtime-unified/**'
