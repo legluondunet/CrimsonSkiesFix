@@ -7,27 +7,18 @@
 //! selects ROF resources from these values. Never write to the registry.
 use std::{path::Path,ptr};
 
-const HKEY_LOCAL_MACHINE:isize=0x80000002u32 as isize;
-const HKEY_CURRENT_USER:isize=0x80000001u32 as isize;
+use crate::win32::{Hkey,HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER,RegOpenKeyExW,RegQueryValueExW,RegCloseKey};
 const KEY_READ:u32=0x00020019;
 const KEY_WOW64_32KEY:u32=0x0200;
 const KEY_WOW64_64KEY:u32=0x0100;
 const REG_SZ:u32=1;
 const REG_EXPAND_SZ:u32=2;
-const ERROR_SUCCESS:u32=0;
-const ERROR_FILE_NOT_FOUND:u32=2;
-const ERROR_MORE_DATA:u32=234;
+const ERROR_SUCCESS:i32=0;
+const ERROR_FILE_NOT_FOUND:i32=2;
+const ERROR_MORE_DATA:i32=234;
 const RETAIL_KEY:&str=r"SOFTWARE\Microsoft\Microsoft Games\Crimson Skies\1.0";
 const WOW6432_KEY:&str=r"SOFTWARE\Wow6432Node\Microsoft\Microsoft Games\Crimson Skies\1.0";
 
-#[link(name="advapi32")]
-extern "system"{
-    fn RegOpenKeyExW(key:isize,subkey:*const u16,options:u32,
-                     access:u32,result:*mut isize)->u32;
-    fn RegQueryValueExW(key:isize,name:*const u16,reserved:*mut u32,
-                        kind:*mut u32,data:*mut u8,size:*mut u32)->u32;
-    fn RegCloseKey(key:isize)->u32;
-}
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain(Some(0)).collect()}
 
 #[derive(Debug,PartialEq,Eq)]
@@ -59,7 +50,7 @@ fn decode_string(data:&[u16])->Result<String,()>{
     if data[..end].contains(&0){return Err(());}
     String::from_utf16(&data[..end]).map_err(|_|())
 }
-fn read_value(key:isize,name:&str)->Value{
+fn read_value(key:Hkey,name:&str)->Value{
     let mut data=[0u16;2048];
     let mut kind=0u32;
     let mut size=(data.len()*2) as u32;
@@ -112,10 +103,10 @@ fn classify_version(value:&Value)->&'static str{
         _=>value.label(),
     }
 }
-fn report_view(label:&str,root:isize,path:&str,flags:u32,game:Option<&Path>){
-    let mut key=0isize;
+fn report_view(label:&str,root:Hkey,path:&str,flags:u32,game:Option<&Path>){
+    let mut key: Hkey=ptr::null_mut();
     let status=unsafe{RegOpenKeyExW(root,wide(path).as_ptr(),0,KEY_READ|flags,&mut key)};
-    if status!=ERROR_SUCCESS || key==0 {
+    if status!=ERROR_SUCCESS || key.is_null() {
         let state=if status==ERROR_FILE_NOT_FOUND{"missing"}else{"inaccessible-or-unsupported"};
         crate::log(&format!("GOS-REGISTRY-DIAG: view={label} key={state} [read-only; no registry writes]"));
         return;

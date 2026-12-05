@@ -3,6 +3,31 @@ use crate::config::DEFAULT_INI;
 use std::sync::OnceLock;
 
 pub type Hwnd = *mut c_void;
+
+// Registry handles and signed LONG status codes share one declaration.
+// Microsoft winreg.h: HKEY is a handle and LSTATUS is a LONG.
+pub(crate) type Hkey = *mut c_void;
+pub(crate) const HKEY_LOCAL_MACHINE:Hkey = 0x80000002u32 as i32 as isize as Hkey;
+pub(crate) const HKEY_CURRENT_USER:Hkey = 0x80000001u32 as i32 as isize as Hkey;
+#[link(name="advapi32")]
+extern "system" {
+    pub(crate) fn RegOpenKeyExW(key:Hkey,subkey:*const u16,options:u32,
+                                access:u32,result:*mut Hkey)->i32;
+    pub(crate) fn RegQueryValueExW(key:Hkey,name:*const u16,reserved:*mut u32,
+                                   kind:*mut u32,data:*mut u8,size:*mut u32)->i32;
+    pub(crate) fn RegCloseKey(key:Hkey)->i32;
+}
+
+#[cfg(test)]
+mod registry_abi_tests {
+    use super::*;
+    #[test]
+    fn predefined_registry_handles_keep_win32_bit_patterns(){
+        assert_eq!(std::mem::size_of::<Hkey>(),std::mem::size_of::<usize>());
+        assert_eq!(HKEY_LOCAL_MACHINE as usize,0x80000002u32 as i32 as isize as usize);
+        assert_eq!(HKEY_CURRENT_USER as usize,0x80000001u32 as i32 as isize as usize);
+    }
+}
 pub const PAGE_READWRITE: u32 = 0x04;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
 pub const SWP_SHOWWINDOW: u32 = 0x0040;

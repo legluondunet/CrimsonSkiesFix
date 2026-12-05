@@ -8,8 +8,6 @@ mod chapter_cabs;
 mod auto_install;
 #[cfg(feature="native-usde-updater")]
 mod error_dialog;
-#[cfg(all(feature="winmm-split-install",not(feature="import-alias-install")))]
-mod split_process_probe;
 #[cfg(feature="import-alias-install")]
 mod alias_import_launcher;
 

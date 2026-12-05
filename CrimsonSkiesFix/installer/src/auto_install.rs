@@ -1031,12 +1031,6 @@ pub(super) fn auto_run(base:&Path,game:&Path,launch:bool)->Result<i32,String>{
             })
             .map_err(std::io::Error::other)
     };
-    #[cfg(all(feature="winmm-split-install",not(feature="import-alias-install")))]
-    let status=super::split_process_probe::launch(&exe,game).map(|(exit,summary)|{
-        println!("{summary}");
-        launch_summary=Some(summary);
-        exit
-    });
     #[cfg(not(feature="winmm-split-install"))]
     let status=Command::new(&exe).current_dir(game).status();
     match status{

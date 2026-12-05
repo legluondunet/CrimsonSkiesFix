@@ -5,7 +5,6 @@
 
 pub const PRIMARY: u32=0x0000_0200;
 pub const BACKBUFFER: u32=0x0000_0004;
-pub const COMPLEX: u32=0x0000_0008;
 pub const FLIP: u32=0x0000_0010;
 pub const ZBUFFER: u32=0x0002_0000;
 pub const TEXTURE: u32=0x0000_1000;

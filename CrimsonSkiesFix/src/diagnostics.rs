@@ -56,14 +56,7 @@ extern "system" {
     fn GetLogicalProcessorInformation(info:*mut c_void, size:*mut u32)->i32;
     fn GetLastError()->u32;
 }
-#[link(name="advapi32")]
-extern "system" {
-    fn RegOpenKeyExW(key:*mut c_void, subkey:*const u16, reserved:u32, access:u32,
-                     result:*mut *mut c_void)->i32;
-    fn RegQueryValueExW(key:*mut c_void,name:*const u16,reserved:*mut u32,
-                        value_type:*mut u32,data:*mut u8,size:*mut u32)->i32;
-    fn RegCloseKey(key:*mut c_void)->i32;
-}
+use crate::win32::{RegOpenKeyExW,RegQueryValueExW,RegCloseKey,HKEY_LOCAL_MACHINE};
 #[link(name="user32")]
 extern "system" {
     fn GetSystemMetrics(index:i32)->i32;
@@ -197,7 +190,7 @@ fn cpu_name()->String {
     unsafe {
         let mut key=ptr::null_mut();
         let path=wstr(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
-        if RegOpenKeyExW(0x8000_0002usize as *mut c_void,path.as_ptr(),0,0x20019,&mut key)!=0 {
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE,path.as_ptr(),0,0x20019,&mut key)!=0 {
             return "Unavailable".into();
         }
         let mut data=[0u16;160];
