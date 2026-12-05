@@ -41,6 +41,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
       - name: Delete old completed runs (or manually simulate)

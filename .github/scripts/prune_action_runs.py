@@ -54,6 +54,43 @@ def deletion_targets(runs, protected_run_ids):
         run["id"] not in protected_run_ids
     ]
 
+def open_pr_identities(prs):
+    """Treat missing head identity as an unsafe inventory, not as a closed PR."""
+    numbers, branches, shas = set(), set(), set()
+    for pr in prs:
+        if not isinstance(pr, dict) or pr.get("state") != "open":
+            raise RuntimeError("Unexpected PR inventory entry; no deletion")
+        number = pr.get("number")
+        head = pr.get("head") or {}
+        branch, sha = head.get("ref"), head.get("sha")
+        if (type(number) is not int or number <= 0 or number in numbers
+                or not isinstance(branch, str) or not branch
+                or not isinstance(sha, str) or len(sha) != 40
+                or any(c not in "0123456789abcdef" for c in sha.lower())):
+            raise RuntimeError("Missing or duplicate open PR identity; no deletion")
+        numbers.add(number)
+        branches.add(branch)
+        shas.add(sha.lower())
+    return numbers, branches, shas
+
+def belongs_to_open_pr(run, identities):
+    """PR association can be absent in Actions metadata; match SHA/ref as well."""
+    numbers, branches, shas = identities
+    if not numbers:
+        return False
+    links = run.get("pull_requests") or []
+    if not isinstance(links, list) or any(not isinstance(link, dict) for link in links):
+        return True
+    if any(link.get("number") in numbers for link in links):
+        return True
+    branch = run.get("head_branch")
+    sha = run.get("head_sha")
+    if branch in branches or (isinstance(sha, str) and sha.lower() in shas):
+        return True
+    # Incomplete PR-run metadata is ambiguous. Never delete on that basis.
+    return run.get("event") in ("pull_request", "pull_request_target") and (
+        not isinstance(branch, str) or not branch or not isinstance(sha, str) or not sha)
+
 def same_completed_attempt(snapshot, current):
     """Do not delete a run that was re-run after the inventory snapshot."""
     return (snapshot.get("id") == current.get("id")
@@ -112,6 +149,17 @@ class GitHub:
                 time.sleep(min(2 ** attempt, 75))
                 continue
         raise RuntimeError(f"API request retry limit reached: {method} {endpoint}")
+
+    def open_prs(self):
+        items = []
+        for page in range(1, 101):
+            batch = self.call("GET", f"/pulls?state=open&per_page=100&page={page}")
+            if not isinstance(batch, list):
+                raise RuntimeError("Malformed open PR inventory; no deletion")
+            items.extend(batch)
+            if len(batch) < 100:
+                return open_pr_identities(items)
+        raise RuntimeError("Open PR pagination safety stop; no deletion")
 
     def list_all(self, resource):
         items = []
@@ -175,7 +223,9 @@ def prune(apply):
         run = indexed.get(release_run_id)
         if not run or run.get("status") != "completed" or run.get("conclusion") != "success":
             raise RuntimeError(f"Missing successful official release run {release_run_id}; no deletion")
-    protected_ids = {build_run_id, this_id} | RELEASE_PROTECTED_RUNS
+    identities = api.open_prs()
+    review_ids = {run["id"] for run in all_runs if belongs_to_open_pr(run, identities)}
+    protected_ids = {build_run_id, this_id} | RELEASE_PROTECTED_RUNS | review_ids
     targets = deletion_targets(all_runs, protected_ids)
     active_count = sum(r.get("status") != "completed" for r in all_runs)
     lines = [
@@ -184,6 +234,7 @@ def prune(apply):
         f"- Workflow runs inventoried: **{len(all_runs)}**",
         f"- Old completed runs eligible for deletion: **{len(targets)}**",
         f"- Still-active runs skipped: **{active_count}**",
+        f"- Runs associated with open PRs preserved: **{len(review_ids)}**",
         f"- Protected build artifact: \u0060{protected_artifact['id']}\u0060, "
         f"run \u0060{build_run_id}\u0060 (\u0060{BUILD_NAME}\u0060)",
         f"- Current cleanup run: \u0060{this_id}\u0060 (cannot delete itself)",
@@ -204,6 +255,10 @@ def prune(apply):
             if not isinstance(current, dict) or not same_completed_attempt(run, current):
                 skipped.append(run["id"])
                 print(f"RUN_CLEANUP_SKIP run={run['id']}: no longer the same completed attempt", flush=True)
+                continue
+            if belongs_to_open_pr(current, api.open_prs()):
+                skipped.append(run["id"])
+                print(f"RUN_CLEANUP_SKIP run={run['id']}: associated with an open PR", flush=True)
                 continue
             api.call("DELETE", f"/actions/runs/{run['id']}")
             deleted += 1
@@ -231,7 +286,7 @@ def prune(apply):
     final = [
         "## GitHub Actions cleanup result",
         f"- Deleted runs: **{deleted}**",
-        f"- Changed or active attempts skipped: **{len(skipped)}**",
+        f"- Changed attempts or open-PR runs skipped: **{len(skipped)}**",
         f"- Errors: **{len(failed)}**",
         f"- Protected build run preserved: \u0060{build_run_id}\u0060",
         f"- Protected build artifact preserved: \u0060{protected_artifact['id']}\u0060",
@@ -253,6 +308,23 @@ class UnitTests(unittest.TestCase):
                      "size_in_bytes": 739449,
                      "created_at": "2026-11-17T15:57:52Z",
                      "workflow_run": {"id": ORIGINAL_PROTECTED_RUN}}
+    def test_open_pr_association_preserves_review_runs_without_explicit_links(self):
+        sha = "a" * 40
+        ids = open_pr_identities([{"state": "open", "number": 83,
+                                  "head": {"ref": "maintenance/review", "sha": sha}}])
+        self.assertTrue(belongs_to_open_pr({"head_branch": "maintenance/review",
+                                           "head_sha": "b" * 40, "pull_requests": []}, ids))
+        self.assertTrue(belongs_to_open_pr({"head_sha": sha, "head_branch": "other"}, ids))
+        self.assertTrue(belongs_to_open_pr({"pull_requests": [{"number": 83}]}, ids))
+        self.assertTrue(belongs_to_open_pr({"event": "pull_request"}, ids))
+        self.assertFalse(belongs_to_open_pr({"head_branch": "old", "head_sha": "c" * 40,
+                                            "event": "pull_request"}, ids))
+        self.assertFalse(belongs_to_open_pr({"event": "pull_request"}, open_pr_identities([])))
+    def test_open_pr_inventory_rejects_missing_or_duplicate_identity(self):
+        pr = {"state": "open", "number": 83, "head": {"ref": "review", "sha": "a" * 40}}
+        for items in ([pr, pr], [dict(pr, state="closed")], [dict(pr, head={})]):
+            with self.assertRaises(RuntimeError):
+                open_pr_identities(items)
     def test_recheck_refuses_rerun_or_incomplete_metadata(self):
         snapshot = {"id": 10, "status": "completed", "run_attempt": 1}
         self.assertTrue(same_completed_attempt(snapshot, dict(snapshot)))

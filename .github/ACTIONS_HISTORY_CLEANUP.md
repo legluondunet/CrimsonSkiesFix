@@ -15,6 +15,7 @@ the ZIP build artifacts attached to them.
   over redundant builds of its exact release commit.
 - Preserve the currently executing cleanup workflow run (which cannot
   safely delete itself).
+- Preserve runs associated with open PRs, even if their CI jobs completed. Match the PR association, head commit or branch name; recheck current PRs before deleting a candidate. Malformed PR inventories stop deletion.
 - Leave any other queued or running workflow jobs untouched until they are
   completed. They can be cleaned at the next scheduled pass.
 - Delete all other **completed** workflow runs (successful, failed, canceled,
@@ -35,7 +36,7 @@ A missing or incomplete inventory stops deletion.
 - Use **Actions → Prune old GitHub Actions runs → Run workflow** to inspect
   a `dry_run=true` (default) inventory, or `dry_run=false` to apply a
   cleanup manually.
-- The deletion job has the minimum required `actions:write` token permission.
+- The deletion job has `actions:write` and read-only `pull-requests:read` permissions to protect active reviews.
 - The script inventories all runs before deleting, refuses partial/duplicated
   inventories, handles GitHub rate limits, skips runs that were restarted after inventory, and verifies the protected artifact
   and run again at completion. Progress and exact deletion counts are printed
