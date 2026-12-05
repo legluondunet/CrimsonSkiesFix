@@ -1,5 +1,4 @@
-//! Shared CrimsonSkiesFix runtime for either legacy DDRAW proxy or independent WinMM bootstrap.
-//! WinMM mode redirects only authenticated game imports; the external ddraw.dll remains untouched.
+//! Unified CrimsonSkiesFix runtime (fix.dll). Native WinMM and the external DirectDraw provider remain separate.
 #![cfg(windows)]
 mod config;
 mod build_info;
@@ -10,11 +9,9 @@ mod menu_video_probe;
 mod menu_mode_event;
 mod menu_gos_event;
 mod menu_ui_trace;
-#[cfg(feature="winmm-split-runtime")]
 mod lighting_default; // one-time native Video Lighting Quality High suggestion
 mod menu_ui_list_probe;
 mod menu_resolution_label;
-#[cfg(feature="winmm-bootstrap")]
 mod native_winmm_resolution_text;
 mod menu_ui_pages;
 mod menu_brand;
@@ -22,24 +19,13 @@ mod menu_controls_panel;
 mod menu_controls_art;
 mod menu_cursor_layer;
 mod win32;
-// Native Windows requires the complete DDRAW export surface for hardware HAL.
-#[cfg(all(target_arch = "x86", target_env = "msvc", not(feature = "winmm-bootstrap")))]
-mod ddraw_forward;
-#[cfg(all(feature="winmm-bootstrap",not(feature="winmm-split-runtime")))]
-#[path = "../winmm-prototype/src/lib.rs"]
-mod winmm_proxy;
-#[cfg(all(feature="winmm-bootstrap",not(feature="winmm-split-runtime")))]
-mod winmm_bootstrap;
-#[cfg(all(feature="winmm-bootstrap",feature="winmm-split-runtime"))]
+// Shared backend for the unified runtime.
 #[path="winmm_bootstrap_split.rs"]
 mod winmm_bootstrap;
-#[cfg(all(feature="winmm-bootstrap",not(feature="winmm-split-runtime")))]
-mod winmm_compat;
 
 // The import-alias launcher loads fix.dll through the native PE import walker.
 // DLL_PROCESS_ATTACH must remain inert: no WinMM forwarding, dynamic loads,
 // filesystem work, IAT writes, or hook initialization under loader lock.
-#[cfg(feature="unified-fix-dll")]
 #[no_mangle]
 pub extern "system" fn DllMain(_: *mut c_void, _: u32, _: *mut c_void) -> i32 { 1 }
 mod com_vtable;
@@ -318,14 +304,7 @@ fn cfg()->Config {
                 }
             }
             if LOG.get().is_some() {
-                #[cfg(feature = "unified-fix-dll")]
                 let bootstrap_kind="unified fix.dll import alias bootstrap; native WinMM untouched";
-                #[cfg(all(feature = "import-alias-bootstrap",not(feature="unified-fix-dll")))]
-                let bootstrap_kind="CSFIX import alias bootstrap; native WinMM untouched";
-                #[cfg(all(feature = "winmm-bootstrap",not(feature="import-alias-bootstrap")))]
-                let bootstrap_kind="WinMM IAT bootstrap";
-                #[cfg(not(feature = "winmm-bootstrap"))]
-                let bootstrap_kind="DirectDraw proxy";
                 log(&format!("{} x86 - init; configuration={parsed:?}; {bootstrap_kind}",build_info::label()));
                 if let Some(ref status)=ini_dedup_status{log(status);}
                 if parsed.gos_video_lock==gos_video_lock::Mode::Off &&
@@ -755,27 +734,6 @@ pub unsafe extern "system" fn DirectDrawCreateEx(guid:*const c_void,out:*mut *mu
         if let Some(version)=ddraw_iface(iid.cast()){observe_modern_ddraw(*out,version);}
     }
     hr
-}
-
-// Stable, internal-only exports used by the app-local WinMM shim.
-// No exported loader entry point or game hook is renamed in the legacy builds.
-#[cfg(all(feature="winmm-split-runtime",not(feature="unified-fix-dll")))]
-#[no_mangle]
-pub unsafe extern "system" fn CrimsonSkiesFixDDrawCreate(
-    guid:*const c_void,out:*mut *mut c_void,outer:*mut c_void)->Hr{
-    unsafe{DirectDrawCreate(guid,out,outer)}
-}
-#[cfg(all(feature="winmm-split-runtime",not(feature="unified-fix-dll")))]
-#[no_mangle]
-pub unsafe extern "system" fn CrimsonSkiesFixDDrawEnumerateA(
-    callback:*mut c_void,context:*mut c_void)->Hr{
-    unsafe{DirectDrawEnumerateA(callback,context)}
-}
-#[cfg(all(feature="winmm-split-runtime",not(feature="unified-fix-dll")))]
-#[no_mangle]
-pub unsafe extern "system" fn CrimsonSkiesFixDDrawCreateEx(
-    guid:*const c_void,out:*mut *mut c_void,iid:*const c_void,outer:*mut c_void)->Hr{
-    unsafe{DirectDrawCreateEx(guid,out,iid,outer)}
 }
 
 #[cfg(test)]

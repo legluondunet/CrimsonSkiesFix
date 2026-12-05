@@ -12,6 +12,8 @@ path = "../src/lib.rs"
 crate-type = ["cdylib"]
 
 [features]
+# Compatibility feature names remain for the shared source cfgs. Only unified
+# builds are supported; build.rs rejects non-unified configurations.
 default = ["unified-fix-dll"]
 winmm-bootstrap = []
 winmm-split-runtime = ["winmm-bootstrap"]

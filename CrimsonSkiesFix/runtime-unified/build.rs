@@ -22,6 +22,10 @@ fn controls_art(){
     }
 }
 fn main(){
+    // Old standalone build targets were retired. Do not silently compile a
+    // partial feature combination as if it were the supported unified runtime.
+    assert!(env::var_os("CARGO_FEATURE_UNIFIED_FIX_DLL").is_some(),
+        "Only unified fix.dll builds are supported on main; use default features or --features sdl3-probe");
     controls_art();
     println!("cargo:rerun-if-env-changed=CRIMSONSKIESFIX_SDL3_SHA256");
     assert_eq!(env::var("TARGET").as_deref(),Ok("i686-pc-windows-msvc"),
