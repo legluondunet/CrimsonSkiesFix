@@ -7,6 +7,8 @@ mod sha256;
 use std::{env,fs,path::PathBuf};
 
 fn main() {
+    // The standalone smoke wrapper is built directly by rustc, not Cargo.
+    println!("cargo:rustc-check-cfg=cfg(standalone_smoke_launcher)");
     // The historical standalone installer targets were retired. Keep the
     // existing 1.2 feature chain, and fail before packaging a partial build.
     assert!(env::var_os("CARGO_FEATURE_SDL3_PROBE_INSTALL").is_some(),

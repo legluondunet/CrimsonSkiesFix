@@ -712,7 +712,6 @@ fn usage() {
          CrimsonSkiesFix.exe --install-only   install/repair fully, do not launch the game\n\
          CrimsonSkiesFix.exe --launch-no-verify         start CRIMSON.EXE directly, no verification or repair\n\
          CrimsonSkiesFix.exe --verify         verify installed EXE and embedded {RUNTIME_DLL}\n\
-
          CrimsonSkiesFix.exe --inspect image.iso   inspect unsupported CD, separate inspect log\n\
          CrimsonSkiesFix.exe --inspect image.cue [track.bin|track.img]\n\
          CrimsonSkiesFix.exe --verbose    detailed diagnostics, can combine with a command\n\

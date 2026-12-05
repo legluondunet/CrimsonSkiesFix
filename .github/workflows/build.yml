@@ -8,6 +8,8 @@ on:
       - 'CrimsonSkiesFix/runtime-unified/**'
       - 'CrimsonSkiesFix/CrimsonSkiesFix/CrimsonSkiesFix.ini.example'
       - '.gitattributes'
+      - 'README.md'
+      - 'LICENSE'
       - 'CrimsonSkiesFix/src/**'
       - 'CrimsonSkiesFix/assets/controls/**'
       - 'CrimsonSkiesFix/tools/**'
@@ -172,7 +174,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force 'unified-synthetic-smoke' | Out-Null
-          rustc --edition 2021 --target i686-pc-windows-msvc --cfg 'feature="unified-fix-install"' -C target-feature=+crt-static -C panic=abort -o unified-synthetic-smoke/alias_import_launcher.exe installer/src/alias_import_launcher.rs
+          rustc --edition 2021 --target i686-pc-windows-msvc --cfg 'feature="unified-fix-install"' --cfg standalone_smoke_launcher -C target-feature=+crt-static -C panic=abort -o unified-synthetic-smoke/alias_import_launcher.exe installer/src/alias_import_launcher.rs
           if($LASTEXITCODE -ne 0){throw 'Standalone unified import launcher could not compile'}
           rustc --edition 2021 --target i686-pc-windows-msvc --cfg unified_alias -C target-feature=+crt-static -C panic=abort -o unified-synthetic-smoke/alias_import_fixture.exe installer/tests/fixtures/alias_import_fixture.rs
           if($LASTEXITCODE -ne 0){throw 'Synthetic x86 WinMM/DDraw fixture could not compile'}

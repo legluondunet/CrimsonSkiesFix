@@ -1,7 +1,9 @@
 //! TEST-ONLY architecture probe: modify only the suspended child's memory.
 //! Native WINMM.dll remains wholly OS-owned (including numeric ordinals).
 #![cfg(all(windows,target_arch="x86"))]
-use std::{env,ffi::{c_void,OsStr},fs,mem::{size_of,zeroed},os::windows::ffi::OsStrExt,path::PathBuf,ptr};
+use std::{ffi::{c_void,OsStr},fs,mem::{size_of,zeroed},os::windows::ffi::OsStrExt,ptr};
+#[cfg(standalone_smoke_launcher)]
+use std::{env,path::PathBuf};
 #[repr(C)]
 struct StartupInfoW{
  cb:u32,reserved:*mut u16,desktop:*mut u16,title:*mut u16,
@@ -129,10 +131,13 @@ pub(crate) fn launch_child(target:&std::path::Path,timeout_ms:u32)->Result<(u32,
  if result.is_err(){unsafe{TerminateProcess(child.0.process,99);}}
  result
 }
+// The executable entry points belong only to the standalone CI fixture.
+#[cfg(standalone_smoke_launcher)]
 fn run()->Result<u32,String>{
  let args=env::args_os().skip(1).collect::<Vec<_>>();
  if args.len()!=1{return Err("usage: alias_import_launcher.exe ABSOLUTE_PE32_EXE".into())}
  let (code,_) = launch_child(&PathBuf::from(&args[0]),30000)?;
  Ok(code)
 }
+#[cfg(standalone_smoke_launcher)]
 fn main(){match run(){Ok(code)=>{println!("ALIAS-IMPORT-LAUNCHER child_exit={code}");std::process::exit(code as i32)},Err(e)=>{eprintln!("ALIAS-IMPORT-LAUNCHER ERROR: {e}");std::process::exit(1)}}}
